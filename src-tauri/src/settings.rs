@@ -10,7 +10,7 @@ use windows::Win32::System::Registry::*;
 use crate::sys;
 
 static SETTINGS: Mutex<Option<Map<String, Value>>> = Mutex::new(None);
-const THEMES: [&str; 10] = ["black", "nebula", "crystal", "ember", "reactor", "venom", "cloud", "water", "lava", "ice"];
+const THEMES: [&str; 12] = ["black", "nebula", "crystal", "ember", "reactor", "venom", "aurora", "neon", "cloud", "water", "lava", "ice"];
 const BOOLS: [&str; 15] = ["autoUpdate", "musicReact", "netAlerts", "sensorDot", "smartCopy", "autoHide", "hideVideo", "copyPreview", "clipHistory", "deviceAlerts", "downloadAlerts", "shelf", "visuals", "noteHotkey", "vaultSymbols"];
 const CALENDARS: [&str; 4] = ["gregorian", "shamsi", "shamsi-fa", "both"];
 
@@ -21,7 +21,7 @@ fn defaults() -> Map<String, Value> {
         "notifSeconds": 4,          // how long a notification stays on the pill
         "face": "eyes",             // what the resting pill shows: "eyes" or "clock"
         "noteHotkey": true,         // Ctrl+Alt+N opens the quick note from anywhere
-        "vaultLength": 18, "vaultSymbols": true, "lastUser": "",
+        "vaultLength": 18, "vaultSymbols": true, "lastUser": "", "beamDir": "",
         "skin": "black",            // the resting pill: plain black or one of the animated skins
         "musicTheme": "sky",        // what plays behind the track: "sky" (colours of the cover) or a skin
         "netAlerts": true, "sensorDot": true, "smartCopy": true, "musicReact": true, "autoUpdate": true,
@@ -87,6 +87,11 @@ pub fn apply(key: &str, value: &Value) {
         }
         "face" => {
             if let Some(v) = value.as_str().filter(|v| ["eyes", "clock"].contains(v)) {
+                put(key, v.into());
+            }
+        }
+        "beamDir" => {
+            if let Some(v) = value.as_str().filter(|v| std::path::Path::new(v).is_dir()) {
                 put(key, v.into());
             }
         }

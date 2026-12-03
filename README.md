@@ -25,12 +25,14 @@ catches your notifications, remembers what you copied, holds your files, and bli
 
 - **Now playing.** Title, artist, cover, controls and a scrubber for whatever is playing on the system. Films and fullscreen games are left alone.
 - **Themes that move.** Liquid skins that drift at rest and flood with colour on the beat (or stay calm, if you switch that off). In **Venom** the pill itself turns to black goo.
-- **Notifications in one line.** Click to open that chat. While you are using the pill they wait beside it instead of taking it over.
+- **Notifications in one line.** Click to open that chat. While you are using the pill they wait beside it instead of taking it over. In the list they are piled per app, like on a phone.
+- **To your phone and back.** Click the phone button and scan the code: the phone gets a page (nothing to install) to take files from the shelf, send files and photos back, and pass text either way. Same Wi-Fi only; the link carries a random key and lasts until the phone leaves.
 - **One hover away.** Screenshot, text grab, clipboard history, quick note, passwords, timer, notifications, settings.
 - **Smart copy.** A copied link can be opened, a sum gets its answer, a date its twin in the other calendar (Gregorian ⇄ Shamsi), a colour its swatch.
 - **File shelf.** Drop files on the pill; up to five sit there side by side until you drag them out again.
 - **Timer.** Stays in sight while it runs, even over a fullscreen app.
-- **Settings inside the island.** No extra windows.
+- **System at a glance.** Processor, memory, system drive, network speed, and graphics load and heat (NVIDIA), measured only while you look.
+- **Settings inside the island.** One panel with sections. No extra windows.
 
 On its first start Peeky says hello and shows a list of everything it can do; it stays in the settings under *What Peeky can do*. A click on a row tries the thing itself.
 And also:
@@ -40,7 +42,8 @@ And also:
 - **Text grab.** `Ctrl+Alt+T`, drag a box, and the text in it is on your clipboard. English is read by Windows' own OCR; Persian by a bundled Tesseract. Nothing leaves your machine.
 - **Clipboard history** with images and pins.
 - **Small signs.** A dot while the microphone or camera is in use, a line when the internet or a VPN goes up or down, Bluetooth devices and the charger.
-- **Updates itself.** New releases are downloaded, checked against the project's signing key, and installed with one click.
+- **Downloads.** While the browser downloads, the pill shows how much has arrived and how fast.
+- **Updates itself.** New releases are downloaded, checked against the project's signing key, and installed when you step away (or with one click).
 
 ## Install
 
@@ -54,6 +57,7 @@ The installer is not code-signed, so Windows SmartScreen may ask once whether to
 ## Privacy
 
 Peeky makes no network requests except checking this repository for a new release (which can be switched off).
+While the phone card is open (and until the phone leaves) it runs a small server on your own network for that phone; it is reachable only with the random key in the code and never from the internet.
 Notifications, clipboard contents, notes and passwords stay on your computer.
 
 ## Build it yourself
@@ -95,9 +99,11 @@ Windows today. A Linux version is being worked on; the backend talks to Windows 
 - **یادداشت سریع:** `Ctrl+Alt+N` از هر جا. اگر در متن زمان باشد («۱۰ دقیقه دیگه چای») یادآور می‌شود.
 - **رمزها:** رمز می‌سازد، سایت و ایمیل را می‌پرسد و ذخیره می‌کند (رمزنگاری‌شده با حساب ویندوز).
 - **خواندن متن از صفحه:** `Ctrl+Alt+T`، دور متن کادر بکش؛ انگلیسی و فارسی. همه‌چیز روی سیستم خودت انجام می‌شود.
-- **تایمر، تاریخچهٔ کپی با عکس، نشانگر میکروفون و دوربین، وضعیت اینترنت و VPN.**
+- **انتقال با گوشی:** دکمهٔ گوشی را بزن و کد را اسکن کن. بدون نصب برنامه، فایل و عکس و متن بین گوشی و کامپیوتر جابه‌جا می‌شود (فقط روی همان وای‌فای).
+- **نمای سیستم:** پردازنده، حافظه، درایو ویندوز، سرعت شبکه و کارت گرافیک.
+- **تایمر، تاریخچهٔ کپی با عکس، نشانگر میکروفون و دوربین، وضعیت اینترنت و VPN، پیشرفت دانلود.**
 - **راهنمای داخل برنامه:** بار اول خودش فهرست قابلیت‌ها را نشان می‌دهد؛ بعداً از تنظیمات، «What Peeky can do».
-- **آپدیت خودکار:** نسخهٔ جدید دانلود، با کلید پروژه بررسی و با یک کلیک نصب می‌شود.
+- **آپدیت خودکار:** نسخهٔ جدید دانلود، با کلید پروژه بررسی و وقتی پای سیستم نیستی نصب می‌شود.
 
 ### نصب
 

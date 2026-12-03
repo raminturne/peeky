@@ -52,6 +52,9 @@ const ICONS = {
   cal: `<rect ${S} x="4" y="5.5" width="16" height="14.5" rx="2.5"/><path ${S} d="M4 10h16M8.5 3.5V7M15.5 3.5V7"/>`,
   drop: '<path fill="currentColor" d="M12 3.5c3.2 3.9 5.5 6.7 5.5 9.800a5.500 5.500 0 0 1-11 0c0-3.100 2.300-5.900 5.500-9.800z"/>',
   search: `<circle ${S} cx="10.5" cy="10.5" r="6"/><path ${S} d="M15 15l5 5"/>`,
+  pulse: `<path ${S} d="M3 12.5h4l2.500-7 4 13 2.500-6H21"/>`,
+  link: `<path ${S} d="M10 14a4 4 0 0 0 5.700 0l3-3a4 4 0 0 0-5.700-5.700l-1 1M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1-1"/>`,
+  phone: `<rect ${S} x="7" y="3" width="10" height="18" rx="2.5"/><path ${S} d="M11 17.5h2"/>`,
   edit: `<path ${S} d="M4.5 19.5h4l10-10-4-4-10 10zM13 7l4 4"/>`,
   gear: `<circle ${S} cx="12" cy="12" r="2.8"/><path ${S} d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4L18 18M18 6l-1.6 1.6M7.6 16.4L6 18"/>`,
 };
@@ -67,7 +70,7 @@ const st = {
   hover: false, enteredAt: 0, leftAt: 0, picking: false,
   manual: null,                 // 'tools' | 'timer' chosen by the user while hovering
   notif: null, queue: [], notifEndsAt: 0,
-  history: [], unseen: 0, stackOpen: false,       // mirrors the Windows notification center
+  history: [], unseen: 0, stackOpen: false, openGroups: new Set(),       // mirrors the Windows notification center
   stackKind: 'notifs',                             // what the stack under the pill lists: 'notifs' | 'files' | 'clips'
   clips: [],                                       // clipboard history (previews; the full texts stay in the main process)
   dragOut: false,                                  // a shelf file is being dragged out right now
@@ -84,6 +87,7 @@ const st = {
   autoHide: true, hideVideo: true, calendar: 'gregorian', deviceAlerts: true, shelfOn: true, visuals: true,
   // auto-hide: tuck above the screen edge while an app window sits underneath (always for fullscreen apps)
   covered: false, full: false, tucked: false, peekSince: 0, revealUntil: 0,
+  heldHidden: false,                               // the files on the pill were put away with the three dots
   typing: false, holdUntil: 0,                     // a text field is open on the pill / something opened from outside stays put
   parked: false,                                   // a password step waits on the pill while the user works in another window
   keys: false,                                     // a search box under the pill holds the keyboard
@@ -100,7 +104,8 @@ function syncMouse(force) {
   const want = st.hover || (st.typing && !st.parked) || st.dragOut;
   if (force || want !== mouseSent) { mouseSent = want; window.qazi.setInteractive(want); }
 }
-setInterval(() => syncMouse(true), 500);      // repeated, so one lost message can never leave the pill unclickable
+let mouseBeat = 0;
+setInterval(() => { if (mouseSent || ++mouseBeat % 4 === 0) syncMouse(true); }, 500);      // repeated, so one lost message can never leave the pill unclickable
 const timer = { left: 25 * 60000, endAt: 0, running: false, done: false };
 const views = Object.fromEntries($$('.view').map((v) => [v.dataset.view, v]));
 let cur = 'idle';
@@ -117,7 +122,7 @@ function pickView() {
   if (now < st.volUntil) return 'vol';
   if (now < st.hudUntil) return 'hud';
   if (st.manual) return st.manual;
-  if (st.shelfOn && st.shelf.length) return 'held';      // held files stay on the pill until they are taken out
+  if (st.shelfOn && st.shelf.length && !st.heldHidden) return 'held';      // held files stay on the pill until they are taken out
   const m = st.media;
   if (musicOn() && !st.menuMode && (m.playing || now - st.pausedAt < 12000)) return 'media';
   if (st.hover && now - st.enteredAt > 130) return 'tools';
@@ -145,7 +150,7 @@ function render() {
   // nothing closes while a file is on its way out, while typing, or right after it was opened from the tray / a shortcut
   const now = Date.now(), away = !st.hover && !st.dragOut && !st.typing && now > st.holdUntil;
   // the password list and a fresh password stay until the user closes them: they are used together with another window
-  if (st.stackOpen && st.stackKind !== 'vault' && away && now - st.leftAt > 650) setStack(false);
+  if (st.stackOpen && st.stackKind !== 'vault' && st.stackKind !== 'beam' && away && now - st.leftAt > 650) setStack(false);
   if (away && !st.stackOpen && now - st.leftAt > 380 && st.manual !== 'gen') st.manual = null;
   const viz = st.media.playing && musicOn() && st.visuals;
   if (viz !== st.vizOn) { st.vizOn = viz; window.qazi.setViz(viz); }
@@ -170,7 +175,16 @@ function render() {
     if (sideN) placeSide();
   }
 }
-setInterval(render, 70);
+// At rest nothing on the pill changes by itself, so the full pass (which measures the layout) runs twice a second;
+// it goes back to 14 times a second the moment anything is live. Events call render() themselves.
+let renderedAt = 0;
+setInterval(() => {
+  const now = Date.now();
+  const live = st.hover || st.stackOpen || st.typing || st.notif || st.manual || st.dragOut || st.scrubbing || st.peekSince || st.force
+    || now < st.hudUntil + 400 || now < st.volUntil + 400 || now < st.revealUntil + 400 || now < st.holdUntil + 400
+    || now - st.leftAt < 1500 || now - st.dragAt < 700 || now - st.enteredAt < 400;
+  if (live || now - renderedAt >= 480) { renderedAt = now; render(); }
+}, 70);
 
 // ------------------------------------------------------------ cursor: hover + click-through
 window.qazi.onCursor(({ x, y }) => { st.cx = x; st.cy = y; evalHover(x, y); });
@@ -442,6 +456,7 @@ window.qazi.clipsGet().then(setClips);
 
 function renderStack() {
   stackList.textContent = '';
+  stackList.classList.toggle('panel', ['settings', 'beam', 'mon'].includes(st.stackKind));      // one card, not a list: no scrolling, no fade
   if (st.stackKind !== 'vault' && stackHead.dataset.kind) { stackHead.textContent = ''; stackHead.dataset.kind = ''; stackHead.classList.remove('on'); }
   if (st.stackKind === 'files') { renderFiles(); return; }
   if (st.stackKind === 'clips') { renderClips(); return; }
@@ -450,14 +465,21 @@ function renderStack() {
   if (st.stackKind === 'settings') { renderSettings(); return; }
   if (st.stackKind === 'speedo') { renderSpeedo(); return; }
   if (st.stackKind === 'tour') { renderTour(); return; }
+  if (st.stackKind === 'beam') { renderBeam(); return; }
+  if (st.stackKind === 'mon') { renderMon(); return; }
   $('#stack-clear').textContent = 'Clear all';
   $('#stack-clear').classList.toggle('hidden', !st.history.length);
   if (!st.history.length) {
     const e = document.createElement('div'); e.className = 'row empty'; e.textContent = 'No notifications';
     stackList.appendChild(e); return;
   }
-  st.history.forEach((n, i) => {
-    const row = document.createElement('div'); row.className = 'row'; row.style.setProperty('--i', Math.min(i, 6));
+  // Like a phone: one stack per app. A stack shows its newest line and how many are under it; a click opens
+  // it, "Show less" folds it again. A single notification is just a row.
+  const groups = new Map();
+  for (const n of st.history) { const k = n.aumid || n.app || '?'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(n); }
+  let i = 0;
+  const line = (n, extra) => {
+    const row = document.createElement('div'); row.className = 'row' + (extra ? ' ' + extra : ''); row.style.setProperty('--i', Math.min(i++, 6));
     const ic = document.createElement('div'); ic.className = 'ic'; paintIcon(ic, n);
     const app = document.createElement('span'); app.className = 'app dim'; app.textContent = n.app || '';
     const box = document.createElement('span'); box.className = 'mqbox'; box.dir = 'auto';
@@ -466,14 +488,40 @@ function renderStack() {
     mq.appendChild(document.createTextNode((n.body || '').replace(/\s+/g, ' ')));
     box.appendChild(mq);
     const tm = document.createElement('span'); tm.className = 'tm dim'; tm.textContent = rel(n.ts);
-    const x = document.createElement('button'); x.className = 'x'; x.title = 'Dismiss'; x.innerHTML = svg('close');
+    const x = document.createElement('button'); x.className = 'x'; x.innerHTML = svg('close');
     row.append(ic, app, box, tm, x);
     row.addEventListener('mouseenter', () => startMarquee(box));
     row.addEventListener('mouseleave', () => stopMarquee(box));
+    return { row, x, tm };
+  };
+  const one = (n, extra) => {
+    const { row, x } = line(n, extra); x.title = 'Dismiss';
     row.addEventListener('click', () => { if (n.aumid) window.qazi.activate(n.id, n.aumid); dropHistory(n.id); });
     x.addEventListener('click', (e) => { e.stopPropagation(); dropHistory(n.id); window.qazi.dismiss(n.id); });
     stackList.appendChild(row);
-  });
+  };
+  for (const [k, list] of groups) {
+    if (list.length === 1) { one(list[0]); continue; }
+    const dropAll = () => { for (const n of list.slice()) { window.qazi.dismiss(n.id); dropHistory(n.id); } };
+    if (!st.openGroups.has(k)) {
+      const { row, x, tm } = line(list[0], 'pile'); x.title = 'Dismiss all ' + list.length; row.title = 'Click to see all ' + list.length;
+      const c = document.createElement('span'); c.className = 'count'; c.textContent = list.length; row.insertBefore(c, tm);
+      row.addEventListener('click', () => { st.openGroups.add(k); const y = stackList.scrollTop; renderStack(); stackList.scrollTop = y; });
+      x.addEventListener('click', (e) => { e.stopPropagation(); dropAll(); });
+      stackList.appendChild(row);
+    } else {
+      const head = document.createElement('div'); head.className = 'row grouphead'; head.style.setProperty('--i', Math.min(i++, 6));
+      const ic = document.createElement('div'); ic.className = 'ic'; paintIcon(ic, list[0]);
+      const nm = document.createElement('b'); nm.textContent = list[0].app || 'Notifications';
+      const less = document.createElement('button'); less.className = 'go'; less.textContent = 'Show less';
+      const all = document.createElement('button'); all.className = 'go'; all.textContent = 'Clear';
+      head.append(ic, nm, less, all);
+      less.addEventListener('click', () => { st.openGroups.delete(k); const y = stackList.scrollTop; renderStack(); stackList.scrollTop = y; });
+      all.addEventListener('click', () => { st.openGroups.delete(k); dropAll(); });
+      stackList.appendChild(head);
+      list.forEach((n) => one(n, 'member'));
+    }
+  }
 }
 let freshT = 0;
 function setStack(open, kind) {
@@ -481,6 +529,8 @@ function setStack(open, kind) {
   if (st.stackOpen === open && (!open || kind === st.stackKind)) return;
   if (st.stackOpen && st.stackKind === 'vault') releaseKeys(true);      // leaving the passwords: the keyboard goes back
   if (open && kind === 'vault') { st.vaultQ = ''; st.vaultSel = 0; stackHead.dataset.kind = ''; }
+  if (st.stackOpen && st.stackKind === 'beam' && !(open && kind === 'beam')) beamClose();
+  if (open && kind === 'beam') beamOpen();
   st.stackOpen = open;
   if (open) st.stackKind = kind;
   stackEl.classList.toggle('open', open);
@@ -489,6 +539,9 @@ function setStack(open, kind) {
   $('#t-clips').classList.toggle('active', open && st.stackKind === 'clips');
   $('#t-notes').classList.toggle('active', open && st.stackKind === 'notes');
   $('#t-vault').classList.toggle('active', open && st.stackKind === 'vault');
+  $('#t-beam').classList.toggle('active', open && st.stackKind === 'beam');
+  $('#t-mon').classList.toggle('active', open && st.stackKind === 'mon');
+  window.qazi.setMon(open && kind === 'mon');
   $('#t-gear').classList.toggle('active', open && st.stackKind === 'settings');
   $('#t-speedo').classList.toggle('active', open && st.stackKind === 'speedo');
   if (open && kind === 'speedo') loadLocations();
@@ -535,8 +588,10 @@ $('#stack-clear').addEventListener('click', () => {
 // ------------------------------------------------------------ file shelf
 // Drop files on the pill and they wait there (only their paths are remembered); drag them out again anywhere.
 function setShelf(list) {
+  const had = st.shelf.length;
   st.shelf = Array.isArray(list) ? list : [];
   const n = st.shelf.length;
+  if (n > had || !n) st.heldHidden = false;      // a new file shows itself; an empty shelf has nothing to hide
   $('#t-shelf').classList.toggle('hidden', !n);
   shelfBadge.textContent = n > 9 ? '9+' : n; shelfBadge.classList.toggle('on', n > 0);
   const chip = $('#i-shelf');
@@ -610,7 +665,8 @@ window.qazi.onShelfDragging((on) => {
   render();
 });
 $('#hd-more').addEventListener('click', () => setStack(!(st.stackOpen && st.stackKind === 'files'), 'files'));
-$('#hd-menu').addEventListener('click', () => { setStack(false); st.manual = 'tools'; render(); });
+// the three dots put the held files away (like leaving the player for the menu); the shelf button brings them back
+$('#hd-menu').addEventListener('click', () => { st.heldHidden = true; setStack(false); st.manual = 'tools'; render(); });
 // the shelf button itself is a handle for everything on the shelf
 $('#t-shelf').addEventListener('dragstart', (e) => { e.preventDefault(); window.qazi.shelfDrag(st.shelf.map((f) => f.path)); });
 
@@ -623,6 +679,8 @@ const THEMES = {
   ember: { name: 'Ember', pal: ['#a8081d', '#dc1230', '#ff4a3d'] },
   reactor: { name: 'Reactor', pal: ['#2f8f12', '#6fd61f', '#b6ff3a'] },
   venom: { name: 'Venom', pal: ['#3a3d47', '#8a8f9c', '#e6eaf2'] },
+  aurora: { name: 'Aurora', pal: ['#0f8f6a', '#22c7c0', '#7a5cff'] },
+  neon: { name: 'Neon edge', pal: ['#7a55f0', '#22d3ee', '#ff4fd8'] },      // drawn by the stylesheet alone: a thin ring of colour turning around a black pill
   cloud: { name: 'Storm cloud', pal: ['#7f93b3', '#b9c8e0', '#ffffff'] },
   water: { name: 'Water', pal: ['#0b5fd6', '#1aa6e8', '#5fe0e6'] },
   lava: { name: 'Lava', pal: ['#e02a0c', '#ff7a18', '#ffd24a'] },
@@ -631,7 +689,7 @@ const THEMES = {
 const palette = DEFAULT_PAL;
 let lookNow = null, lookDrawn = 'sky';
 function applyPal() {       // the accent colours (glow, switches) follow whatever the pill is wearing
-  const p = THEMES[lookNow] ? THEMES[lookNow].pal : palette;
+  const p = THEMES[lookNow] ? THEMES[lookNow].pal : st.skin === 'neon' ? THEMES.neon.pal : palette;
   const r = document.documentElement.style;
   r.setProperty('--c1', p[0]); r.setProperty('--c2', p[1]); r.setProperty('--c3', p[2]);
 }
@@ -906,6 +964,24 @@ const PAINT = {
     }
     drawStars(g, t, dt, x0, x1, W, A * 0.8, 2);
   },
+  // northern lights: curtains of green, teal and violet hanging over a night sky; each column rises with its slice of the sound
+  aurora(g, t, dt, x0, x1, W, A) {
+    g.globalAlpha = A; g.fillStyle = '#040a14'; g.fillRect(x0, 0, W, SKY_H);
+    g.globalCompositeOperation = 'lighter';
+    const C = ['60,255,170', '40,200,255', '150,90,255'], s = t * 0.001;
+    for (let b = 0; b < 3; b++) {
+      for (let x = 0; x < W; x += 8) {
+        const k = x * 0.012 + b * 1.7, lv = bandAt(x0 + x, x0, W);
+        const top = 3 + 5 * Math.sin(k * 2.1 + s * (0.5 + b * 0.13)) + 3 * Math.sin(k * 5.3 - s * 0.9);
+        const len = 20 + 9 * Math.sin(k * 3.1 + s * 0.7 + b) + lv * 14;
+        const a = clamp(0.13 + 0.13 * (0.5 + 0.5 * Math.sin(k * 4 + s * 1.3)) + lv * 0.2, 0, 0.5);
+        const gr = g.createLinearGradient(0, top, 0, top + len);
+        gr.addColorStop(0, `rgba(${C[b]},0)`); gr.addColorStop(0.3, `rgba(${C[b]},${a.toFixed(3)})`); gr.addColorStop(1, `rgba(${C[b]},0)`);
+        g.globalAlpha = A; g.fillStyle = gr; g.fillRect(x0 + x, top, 8, len);
+      }
+    }
+    drawStars(g, t, dt, x0, x1, W, A * 0.55, 3);
+  },
 };
 for (const k of Object.keys(LIQ)) PAINT[k] = (g, t, dt, x0, x1, W, A) => paintLiquid(g, t, x0, x1, W, A, LIQ[k]);
 
@@ -1171,10 +1247,16 @@ function drawLook(t, dt, live) {
 }
 const barsC = $('#bars'), barsG = barsC.getContext('2d');
 let idleFrames = 0, lastT = 0, lastPaint = 0;
+// The animation loop asks for the next frame only as soon as it is needed: every screen refresh while something
+// moves, a few times a second while the pill rests or is tucked away, so an idle pill does not wake the web view.
 function frame(t) {
-  requestAnimationFrame(frame);
+  const wait = frameBody(t);
+  if (wait > 0) setTimeout(() => requestAnimationFrame(frame), wait); else requestAnimationFrame(frame);
+}
+function frameBody(t) {
   const playing = st.media.playing && musicOn();
-  const look = st.skin !== 'black' ? st.skin : playing && st.visuals && st.react ? 'sky' : null;      // one theme for everything; plain black gets the night sky while music plays
+  const plain = st.skin === 'black' || st.skin === 'neon';      // nothing to paint at rest (the neon ring is pure CSS)
+  const look = !plain ? st.skin : playing && st.visuals && st.react ? 'sky' : null;      // one theme for everything; plain black gets the night sky while music plays
   if (look !== lookNow) {
     if (look && lookNow) skyA = Math.min(skyA, 0.2);       // one skin gives way to another: fade the new one in
     lookNow = look; applyPal();
@@ -1187,10 +1269,11 @@ function frame(t) {
     if (skyA < 0.01) {
       if (idleFrames++ === 2) { drawAura(t, 0, false); glow.style.opacity = 0; skyG.clearRect(0, 0, SKY_W, SKY_H); barsG.clearRect(0, 0, barsC.width, barsC.height); }
       lastT = t;
-      return;
+      return 200;
     }
-    if (st.tucked) { drawAura(t, 0, false); return; }
-    if (t - lastPaint < (aura ? 24 : 45)) return;       // a resting skin moves slowly: about 20 frames a second is plenty
+    if (st.tucked) { drawAura(t, 0, false); return 160; }
+    const gap = (aura ? 24 : 50) - (t - lastPaint);
+    if (gap > 0) return Math.max(4, gap);       // a resting skin moves slowly: about 20 frames a second is plenty
   }
   idleFrames = 0;
   const dt = Math.min(0.05, (t - lastT) / 1000); lastT = t; lastPaint = t;
@@ -1303,7 +1386,8 @@ function tick() {
   views.media.classList.toggle('timing', timer.running);
   setIcon($('#tm-start'), timer.running ? 'pause' : 'play');
 }
-setInterval(tick, 200);
+let tickN = 0;
+setInterval(() => { if (timer.running || timer.done || ++tickN % 5 === 0) tick(); }, 200);      // the clock needs a look once a second; a running timer five times
 
 if (navigator.getBattery) {
   navigator.getBattery().then((b) => {
@@ -1328,10 +1412,15 @@ if (navigator.getBattery) {
 $$('[data-act]').forEach((b) => b.addEventListener('click', async () => {
   const a = b.dataset.act;
   if (a === 'inbox') { setStack(!(st.stackOpen && st.stackKind === 'notifs'), 'notifs'); return; }
-  if (a === 'shelf') { setStack(!(st.stackOpen && st.stackKind === 'files'), 'files'); return; }
+  if (a === 'shelf') {
+    if (st.heldHidden) { st.heldHidden = false; setStack(false); st.manual = null; render(); return; }      // back to the files on the pill
+    setStack(!(st.stackOpen && st.stackKind === 'files'), 'files'); return;
+  }
+  if (a === 'mon') { setStack(!(st.stackOpen && st.stackKind === 'mon'), 'mon'); return; }
   if (a === 'timer') { setStack(false); st.manual = 'timer'; render(); return; }
   if (a === 'settings') { setStack(!(st.stackOpen && st.stackKind === 'settings'), 'settings'); return; }
   if (a === 'notes') { if (st.stackOpen && st.stackKind === 'notes') setStack(false); else quickNote(); return; }
+  if (a === 'beam') { setStack(!(st.stackOpen && st.stackKind === 'beam'), 'beam'); return; }
   if (a === 'vault') { setStack(!(st.stackOpen && st.stackKind === 'vault'), 'vault'); return; }
   if (a === 'clips') { setStack(!(st.stackOpen && st.stackKind === 'clips'), 'clips'); return; }
   if (a === 'speedo') { setStack(!(st.stackOpen && st.stackKind === 'speedo'), 'speedo'); return; }
@@ -1735,6 +1824,211 @@ function renderVault() {
   });
 }
 
+// ------------------------------------------------------------ beam: files to and from a phone on the same Wi-Fi
+// The pill drops a card with a QR code. The phone scans it and gets a page (served by this computer, nothing to
+// install) where it can take the files on the shelf, send files back, and pass text either way. Each file that
+// travels is a row that fills up like a glass.
+const beam = { info: null, peer: false, jobs: [], fresh: false, doneUntil: 0, doneOk: true };
+// Closing the card does not hang up: while the phone's page is open the link stays (a green dot on the phone
+// button says so), files keep arriving, and opening the card again shows the same code. It ends when the phone
+// leaves, or with "Disconnect".
+const beamDot = document.createElement('i'); beamDot.className = 'badge dot'; $('#t-beam').appendChild(beamDot);
+function beamLink(on) { beam.peer = on; beamDot.classList.toggle('on', on); $('#t-beam').title = on ? 'Phone connected — click to open' : 'Send to phone / get from phone'; }
+let beamTry = 0;
+function beamOpen() {
+  beam.info = null; beam.fresh = true; beam.doneUntil = 0;
+  const mine = ++beamTry;
+  setTimeout(() => {       // an answer that never comes must not leave "Opening…" up for ever
+    if (mine === beamTry && !beam.info && st.stackOpen && st.stackKind === 'beam') { beam.info = { ok: false, why: 'This is taking too long', retry: true }; renderStack(); }
+  }, 5000);
+  window.qazi.beamStart().then((r) => {
+    if (mine !== beamTry) return;
+    beam.info = r;
+    if (!r.kept) { beam.jobs = []; beamLink(false); } else beamLink(!!r.peer);
+    if (st.stackOpen && st.stackKind === 'beam') renderStack();
+  });
+}
+function beamClose() { window.qazi.beamStop(false).then((stays) => { if (!stays) beamLink(false); }); }
+function drawQr(cv, qr, slowly) {
+  const n = qr.n, px = cv.width, q = 4, m = px / (n + q * 2), g = cv.getContext('2d'), t0 = performance.now() - (slowly ? 0 : 5000);
+  const step = (now) => {
+    const k = clamp((now - t0) / 380, 0, 1);
+    g.clearRect(0, 0, px, px); g.fillStyle = '#000';
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+      if (qr.cells[r * n + c] !== '1') continue;
+      const d = clamp(k * 2.4 - Math.hypot(r - n / 2, c - n / 2) / n * 1.6, 0, 1);       // the code spreads from the middle, like ink
+      if (d <= 0) continue;
+      const s = m * d, x = (c + q) * m + (m - s) / 2, y = (r + q) * m + (m - s) / 2;
+      g.fillRect(Math.floor(x), Math.floor(y), Math.ceil(s) + (d === 1 ? 0.4 : 0), Math.ceil(s) + (d === 1 ? 0.4 : 0));
+    }
+    if (k < 1 && cv.isConnected) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+const beamNow = () => {
+  for (let i = beam.jobs.length - 1; i >= 0; i--) {
+    const j = beam.jobs[i];
+    if (!j.done && Date.now() - j.at > 45000) { j.done = true; j.ok = false; }      // went silent: it must not cover the code for ever
+    if (!j.done) return j;
+  }
+  return null;
+};
+// While a file travels the QR square turns into a glass: the file drops into it (or rises out of it, towards
+// the phone) and the liquid climbs with the transfer. Only these few values change per tick, nothing is rebuilt.
+function beamPaint() {
+  const card = $('.beam-card'); if (!card || !card.querySelector('.tank')) return;
+  const j = beamNow(), done = !j && Date.now() < beam.doneUntil;
+  card.classList.toggle('busy', !!j); card.classList.toggle('done', done); card.classList.toggle('failed', done && !beam.doneOk);
+  card.dataset.dir = j ? j.dir : '';
+  const more = beam.jobs.filter((x) => !x.done).length - 1;
+  if (j) {
+    card.querySelector('.liq').style.height = (10 + j.p * 90).toFixed(1) + '%';
+    card.querySelector('.pct').textContent = Math.round(j.p * 100) + '%';
+    card.querySelector('.tank .nm').textContent = j.name + (more > 0 ? '  +' + more : '');
+    card.querySelector('.beam-side b').textContent = j.dir === 'in' ? 'Receiving from your phone' : 'Sending to your phone';
+  } else if (done) {
+    card.querySelector('.liq').style.height = '100%';
+    card.querySelector('.beam-side b').textContent = beam.doneOk ? 'Done' : 'Stopped halfway';
+  } else card.querySelector('.beam-side b').textContent = beam.peer ? 'Phone connected' : 'Scan with your phone';
+}
+function renderBeam() {
+  $('#stack-clear').classList.add('hidden');
+  const card = document.createElement('div'); card.className = 'beam-card' + (beam.fresh ? ' fresh' : '');
+  const r = beam.info;
+  if (!r) { card.classList.add('wait'); card.innerHTML = '<span class="dim">Opening…</span>'; }
+  else if (!r.ok) {
+    card.classList.add('wait'); const e = document.createElement('span'); e.className = 'dim'; e.textContent = r.why || 'Could not start'; card.appendChild(e);
+    const again = document.createElement('button'); again.className = 'go'; again.textContent = 'Try again'; again.addEventListener('click', () => { beamOpen(); renderStack(); }); card.appendChild(again);
+  }
+  else {
+    const box = document.createElement('div'); box.className = 'qrbox';
+    const cv = document.createElement('canvas'); cv.width = cv.height = 336; cv.className = 'qr';
+    const tank = document.createElement('div'); tank.className = 'tank';
+    tank.innerHTML = '<i class="liq"></i><i class="chip"></i><div class="tank-info"><b class="pct"></b><span class="nm" dir="auto"></span></div><div class="tick">' + svg('check') + '</div><div class="cross">' + svg('close') + '</div>';
+    box.append(cv, tank);
+    const side = document.createElement('div'); side.className = 'beam-side';
+    const h = document.createElement('b'); h.textContent = beam.peer ? 'Phone connected' : 'Scan with your phone';
+    const d = document.createElement('span'); d.className = 'dim'; d.textContent = beam.peer ? 'Pick files on the phone, or drop files on the pill to send them' : 'Same Wi-Fi, nothing to install. Send files either way, and text too';
+    side.append(h, d);
+    const past = beam.jobs.filter((j) => j.done).slice(-3).reverse();
+    if (past.length) {
+      d.remove();
+      const log = document.createElement('div'); log.className = 'beam-log';
+      past.forEach((j) => {
+        const li = document.createElement('div'); li.className = j.ok ? '' : 'bad'; li.title = j.name + (j.ok ? (j.dir === 'in' ? ' — received' : ' — sent') : ' — stopped');
+        li.innerHTML = svg(j.dir === 'in' ? 'download' : 'phone'); const n = document.createElement('span'); n.textContent = j.name; n.dir = 'auto'; li.appendChild(n);
+        if (j.dir === 'in' && j.ok) { li.classList.add('can'); li.addEventListener('click', () => setStack(true, 'files')); }
+        log.appendChild(li);
+      });
+      side.appendChild(log);
+    }
+    const link = document.createElement('button'); link.className = 'go icon'; link.title = 'Copy the link (to open it on the phone by hand)'; link.innerHTML = svg('link');
+    link.addEventListener('click', () => { window.qazi.copy(r.url); link.innerHTML = svg('check'); setTimeout(() => { link.innerHTML = svg('link'); }, 1400); });
+    const x = document.createElement('button'); x.className = 'go'; x.textContent = beam.peer ? 'Hide' : 'Close'; x.title = beam.peer ? 'The phone stays connected' : ''; x.addEventListener('click', () => setStack(false));
+    const acts = document.createElement('div'); acts.className = 'beam-acts'; acts.append(link, x);
+    if (beam.peer) {
+      const off = document.createElement('button'); off.className = 'go off'; off.textContent = 'Disconnect';
+      off.addEventListener('click', () => { window.qazi.beamStop(true); beamLink(false); setStack(false); });
+      acts.appendChild(off);
+    }
+    side.appendChild(acts); card.append(box, side);
+    drawQr(cv, r.qr, beam.fresh);
+    if (beam.peer) card.classList.add('peer');
+  }
+  if (r) beam.fresh = false;
+  stackList.appendChild(card);
+  beamPaint();
+}
+window.qazi.onBeam((m) => {
+  const open = st.stackOpen && st.stackKind === 'beam';
+  if (m.t === 'peer') { if (!beam.peer) { beamLink(true); emote('happy', 1200); if (open) renderStack(); else showHud('phone', 'Phone connected', '', 1800, 'green'); } return; }
+  if (m.t === 'left') { if (beam.peer) { beamLink(false); if (open) renderStack(); } return; }
+  if (m.t === 'closed' && (!beam.info || (beam.info.id && m.id && beam.info.id !== m.id))) return;      // an older opening ending: not this one
+  if (m.t === 'closed') { const was = beam.peer; beamLink(false); beam.info = null; if (open) setStack(false); else if (was) showHud('phone', 'Phone disconnected', '', 1800, 'faded'); return; }
+  if (m.t === 'text') { st.muteClipUntil = Date.now() + 1500; showHud('phone', 'From your phone', String(m.text).replace(/\s+/g, ' ') + ' · copied', 3200, 'green pop'); return; }
+  let j = beam.jobs.find((x) => !x.done && x.dir === m.dir && x.name === m.name);
+  if (!j) { j = { name: m.name, dir: m.dir, p: 0, done: false, ok: false, at: Date.now() }; beam.jobs.push(j); if (beam.jobs.length > 30) beam.jobs.shift(); }
+  j.at = Date.now();
+  if (m.t === 'progress') j.p = clamp(m.p, 0, 1);
+  if (m.t === 'done') {
+    j.done = true; j.ok = !!m.ok; beam.doneUntil = Date.now() + 1300; beam.doneOk = j.ok;
+    if (m.ok && !open) { showHud(m.dir === 'in' ? 'download' : 'phone', m.dir === 'in' ? 'From your phone' : 'Sent to your phone', m.name, 2600, 'green pop'); }
+    if (m.ok) emote('happy', 1000);
+    if (open) { renderStack(); setTimeout(() => { if (st.stackOpen && st.stackKind === 'beam') beamPaint(); }, 1350); }
+    return;
+  }
+  if (open) beamPaint();
+  else if (!st.typing) showHud(m.dir === 'in' ? 'download' : 'phone', Math.round(j.p * 100) + '%', m.name, 900, 'faded');
+});
+
+// ------------------------------------------------------------ system monitor: three glasses under the pill
+// Processor and memory fill by how busy they are; the network glass by the download speed against the fastest
+// seen lately. Measured only while this is open.
+const mon = { last: null, down: [], up: [], top: 256 * 1024, gpu: undefined };
+const speedText = (b) => b >= 1048576 ? (b / 1048576).toFixed(b >= 10485760 ? 0 : 1) + ' MB/s' : b >= 1024 ? Math.round(b / 1024) + ' KB/s' : Math.round(b) + ' B/s';
+function renderMon() {
+  $('#stack-clear').classList.add('hidden');
+  const card = document.createElement('div'); card.className = 'mon-card';
+  const tiles = [['cpu', 'Processor'], ['mem', 'Memory'], ['disk', 'Drive ' + ((mon.last && mon.last.diskName) || 'C:')], ['net', 'Network']];
+  if (mon.gpu !== false) tiles.push(['gpu', 'Graphics'], ['temp', 'Graphics heat']);      // only with a card whose driver can be read
+  card.classList.toggle('four', tiles.length === 4);
+  for (const [id, label] of tiles) {
+    const g = document.createElement('div'); g.className = 'gauge'; g.dataset.id = id;
+    g.innerHTML = '<i class="liq"></i>' + (id === 'net' ? '<canvas class="spark" width="236" height="104"></canvas>' : '') + '<div class="gv"><b>–</b><span></span></div><em>' + label + '</em>';
+    card.appendChild(g);
+  }
+  stackList.appendChild(card);
+  if (mon.last) paintMon(mon.last);
+}
+// the graph's ceiling moves in whole steps (1, 2, 5 × a power of ten) and only when it has to, so the picture stays put
+function niceTop(v) { const p = Math.pow(10, Math.floor(Math.log10(Math.max(v, 1)))); const f = v / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p; }
+function drawSpark(cv) {
+  const g = cv.getContext('2d'), W = cv.width, H = cv.height, n = 60;
+  const peak = Math.max(64 * 1024, ...mon.down, ...mon.up), want = niceTop(peak * 1.15);
+  if (want > mon.top || want < mon.top / 4) mon.top = want;       // grows at once, shrinks only when far too big
+  g.clearRect(0, 0, W, H);
+  const cs = getComputedStyle(document.documentElement), c1 = cs.getPropertyValue('--c1').trim() || '#33199a', c3 = cs.getPropertyValue('--c3').trim() || '#7a55f0';
+  const path = (arr) => { g.beginPath(); arr.forEach((v, i) => { const x = W - (arr.length - 1 - i) * (W / (n - 1)), y = H - 4 - clamp(v / mon.top, 0, 1) * (H - 14); if (i) g.lineTo(x, y); else g.moveTo(x, y); }); };
+  if (mon.down.length > 1) {
+    path(mon.down); g.lineTo(W, H); g.lineTo(W - (mon.down.length - 1) * (W / (n - 1)), H); g.closePath();
+    const gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, c3); gr.addColorStop(1, c1);
+    g.globalAlpha = 0.85; g.fillStyle = gr; g.fill(); g.globalAlpha = 1;
+    path(mon.down); g.strokeStyle = '#fff'; g.lineWidth = 2; g.lineJoin = 'round'; g.globalAlpha = 0.9; g.stroke();
+    path(mon.up); g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.setLineDash([4, 5]); g.globalAlpha = 0.55; g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
+  }
+}
+function paintMon(m) {
+  if (m !== mon.last) { mon.down.push(m.down); mon.up.push(m.up); if (mon.down.length > 60) { mon.down.shift(); mon.up.shift(); } }
+  mon.last = m;
+  const has = m.gpu !== null && m.gpu !== undefined;
+  if (mon.gpu !== has) { mon.gpu = has; if (st.stackOpen && st.stackKind === 'mon') { renderStack(); return; } }
+  const card = $('.mon-card'); if (!card) return;
+  const set = (id, level, big, small, hot) => {
+    const g = card.querySelector(`[data-id="${id}"]`); if (!g) return;
+    if (level !== null) g.querySelector('.liq').style.height = (6 + clamp(level, 0, 1) * 94).toFixed(1) + '%';
+    g.querySelector('b').textContent = big; g.querySelector('span').textContent = small;
+    g.classList.toggle('hot', !!hot);
+  };
+  set('cpu', m.cpu, Math.round(m.cpu * 100) + '%', '', m.cpu > 0.85);
+  set('mem', m.mem, Math.round(m.mem * 100) + '%', m.memUsed.toFixed(1) + ' of ' + Math.round(m.memTotal) + ' GB', m.mem > 0.9);
+  set('net', null, '↓ ' + speedText(m.down), '↑ ' + speedText(m.up), false);
+  if (m.disk !== null && m.disk !== undefined) set('disk', m.disk, Math.round(m.disk * 100) + '%', Math.round(m.diskTotal - m.diskUsed) + ' GB free', m.disk > 0.92);
+  if (has) {
+    set('gpu', m.gpu, Math.round(m.gpu * 100) + '%', '', m.gpu > 0.9);
+    const t = m.gpuTemp; if (t !== null && t !== undefined) set('temp', (t - 30) / 60, t + '°', t >= 85 ? 'hot' : t >= 70 ? 'warm' : 'cool', t >= 85);       // the glass spans 30 to 90 degrees
+  }
+  drawSpark(card.querySelector('.spark'));
+}
+window.qazi.onMon(paintMon);
+
+// a download coming in: how much has arrived and how fast, with liquid running along the bottom of the pill
+let flowT = 0;
+window.qazi.onDownloading((d) => {
+  if (st.typing || st.notif) return;
+  showHud('download', d.have + ' · ' + d.speed, d.name, 1600, 'faded');
+  island.classList.add('flow'); clearTimeout(flowT); flowT = setTimeout(() => island.classList.remove('flow'), 1700);
+});
+
 // ------------------------------------------------------------ Speedo VPN, driven from the pill
 // Shows up only when Speedo is running and offers its control pipe: one switch to connect, one for its
 // firewall, and the list of locations (click one to move there).
@@ -1795,95 +2089,127 @@ function renderSpeedo() {
 }
 
 // ------------------------------------------------------------ settings, as rows under the pill
-const SETTINGS_UI = [
-  ['button', 'tour', 'What Peeky can do', 'Show me'],
-  ['toggle', 'autoStart', 'Start with Windows'],
-  ['toggle', 'autoUpdate', 'Update automatically'],
-  ['seg', 'face', 'Resting pill shows', [['eyes', 'Eyes'], ['clock', 'Clock']]],
-  ['seg', 'calendar', 'Date', [['gregorian', 'Greg.'], ['shamsi', 'Shamsi'], ['shamsi-fa', 'شمسی'], ['both', 'Both']]],
-  ['toggle', 'autoHide', 'Hide while a window is underneath'],
-  ['toggle', 'hideVideo', 'Stay out of the way for videos'],
-  ['swatch', 'skin', 'Theme', ['black', 'nebula', 'crystal', 'ember', 'reactor', 'venom']],        // cloud, water, lava and ice are parked until they are finished
-  ['toggle', 'musicReact', 'Theme reacts to music'],
-  ['toggle', 'visuals', 'Night sky with music (black theme)'],
-  ['step', 'notifSeconds', 'Notification stays for', 2, 10, 's'],
-  ['button', 'dnd', "Hide Windows' own banners", 'Open'],
-  ['toggle', 'copyPreview', 'Show what was copied'],
-  ['toggle', 'clipHistory', 'Clipboard history'],
-  ['toggle', 'deviceAlerts', 'Charger and Bluetooth'],
-  ['toggle', 'downloadAlerts', 'Finished downloads'],
-  ['toggle', 'shelf', 'File shelf'],
-  ['toggle', 'netAlerts', 'Internet and VPN changes'],
-  ['toggle', 'sensorDot', 'Microphone / camera in use'],
-  ['toggle', 'smartCopy', 'Smart copy: links, sums, dates'],
-  ['toggle', 'noteHotkey', 'Ctrl+Alt+N note · Ctrl+Alt+T text grab'],
+// Settings open as one panel under the pill: sections on the left, the chosen section's options on the right.
+const SETTINGS = {
+  autoStart: ['toggle', 'Start with Windows'],
+  autoUpdate: ['toggle', 'Update automatically', 'Installs when you step away'],
+  noteHotkey: ['toggle', 'Keyboard shortcuts', 'Ctrl+Alt+N note · Ctrl+Alt+T text grab'],
+  tour: ['button', 'What Peeky can do', '', 'Show me'],
+  skin: ['swatch', 'Theme', '', ['black', 'nebula', 'crystal', 'ember', 'reactor', 'venom', 'aurora', 'neon']],        // cloud, water, lava and ice are parked until they are finished
+  musicReact: ['toggle', 'Theme moves with music'],
+  visuals: ['toggle', 'Night sky with music', 'On the black theme'],
+  face: ['seg', 'Resting pill shows', '', [['eyes', 'Eyes'], ['clock', 'Clock']]],
+  calendar: ['seg', 'Date', '', [['gregorian', 'Greg.'], ['shamsi', 'Shamsi'], ['shamsi-fa', 'شمسی'], ['both', 'Both']]],
+  autoHide: ['toggle', 'Hide over windows', 'Tucks away while a window is underneath'],
+  hideVideo: ['toggle', 'Stay out of videos', 'No player or alerts over a film or game'],
+  notifSeconds: ['step', 'A notification stays for', '', 2, 10, 's'],
+  dnd: ['button', "Windows' own banners", 'Turn them off so they do not show twice', 'Open'],
+  deviceAlerts: ['toggle', 'Charger and Bluetooth'],
+  downloadAlerts: ['toggle', 'Downloads', 'Progress and finished files'],
+  netAlerts: ['toggle', 'Internet and VPN changes'],
+  sensorDot: ['toggle', 'Microphone or camera in use'],
+  copyPreview: ['toggle', 'Show what was copied'],
+  shelf: ['toggle', 'File shelf', 'Drop files on the pill to hold them'],
+  clipHistory: ['toggle', 'Clipboard history'],
+  smartCopy: ['toggle', 'Smart copy', 'Links, sums and dates become one click'],
+  beamDir: ['button', 'Files from your phone go to', '', ''],
+};
+const SETTINGS_TABS = [
+  ['general', 'gear', 'General', ['autoStart', 'autoUpdate', 'noteHotkey', 'tour']],
+  ['look', 'drop', 'Look', ['skin', 'musicReact', 'visuals', 'face', 'calendar']],
+  ['pill', 'eye', 'Behaviour', ['autoHide', 'hideVideo', 'notifSeconds', 'dnd']],
+  ['alerts', 'bell', 'Alerts', ['deviceAlerts', 'downloadAlerts', 'netAlerts', 'sensorDot', 'copyPreview']],
+  ['tools', 'tray', 'Tools', ['shelf', 'clipHistory', 'smartCopy', 'beamDir']],
 ];
+let setTab = 'general';
+function settingControl(key, s) {
+  const [type, , , a, b, unit] = SETTINGS[key];
+  if (type === 'toggle') {
+    const on = key === 'autoStart' ? !!s.autoStartOn : s[key] !== false;
+    const sw = document.createElement('button'); sw.className = 'sw' + (on ? ' on' : '');
+    sw.addEventListener('click', () => { sw.classList.toggle('on'); window.qazi.setSetting(key, !on); });
+    return sw;
+  }
+  if (type === 'seg') {
+    const seg = document.createElement('div'); seg.className = 'seg';
+    for (const [val, text] of a) {
+      const bt = document.createElement('button'); bt.textContent = text; if ((s[key] || a[0][0]) === val) bt.className = 'on';
+      bt.addEventListener('click', () => window.qazi.setSetting(key, val));
+      seg.appendChild(bt);
+    }
+    return seg;
+  }
+  if (type === 'swatch') {
+    const now = s[key] || a[0], box = document.createElement('div'); box.className = 'sws';
+    for (const val of a) {
+      const bt = document.createElement('button'); bt.className = 'sw-' + val + (val === now ? ' on' : '');
+      bt.title = val === 'black' ? 'Plain black' : THEMES[val].name;
+      bt.addEventListener('click', () => window.qazi.setSetting(key, val));
+      box.appendChild(bt);
+    }
+    return box;
+  }
+  if (type === 'step') {
+    const cur = clamp(Number(s[key]) || a, a, b), box = document.createElement('div'); box.className = 'stepper';
+    const mk = (icon, d) => { const bt = document.createElement('button'); bt.className = 'ib small'; bt.innerHTML = svg(icon); bt.addEventListener('click', () => window.qazi.setSetting(key, clamp(cur + d, a, b))); return bt; };
+    const num = document.createElement('span'); num.className = 'num'; num.textContent = cur + unit;
+    box.append(mk('minus', -1), num, mk('plus', 1));
+    return box;
+  }
+  const bt = document.createElement('button'); bt.className = 'go'; bt.textContent = a;
+  if (key === 'beamDir') { const dir = String(s.beamDir || ''); bt.textContent = dir ? dir.replace(/[\\/]+$/, '').split(/[\\/]/).pop() : 'Ask the first time'; bt.title = dir || 'The first file from the phone asks where to save'; bt.classList.add('path'); }
+  bt.addEventListener('click', () => { if (key === 'tour') setStack(true, 'tour'); else if (key === 'beamDir') window.qazi.beamPickDir(); else window.qazi.action(key); });
+  return bt;
+}
 function renderSettings() {
   $('#stack-clear').classList.add('hidden');
   const s = st.settings || {};
-  if (st.update) {       // a downloaded update is the first thing here, where it can be seen
-    const row = document.createElement('div'); row.className = 'row set sp upd';
-    const ic = document.createElement('div'); ic.className = 'ic plain'; ic.innerHTML = svg('download');
-    const l = document.createElement('span'); l.className = 'lbl';
+  const card = document.createElement('div'); card.className = 'set-card';
+  const tabs = document.createElement('div'); tabs.className = 'set-tabs';
+  for (const [id, icon, name] of SETTINGS_TABS) {
+    const t = document.createElement('button'); t.className = id === setTab ? 'on' : ''; t.innerHTML = svg(icon); t.appendChild(document.createTextNode(name));
+    t.addEventListener('click', () => { setTab = id; renderStack(); });
+    tabs.appendChild(t);
+  }
+  const ver = document.createElement('span'); ver.className = 'set-ver'; ver.textContent = (s.appName || 'Peeky') + ' ' + (s.version || '');
+  tabs.appendChild(ver);
+  const pane = document.createElement('div'); pane.className = 'set-pane';
+  if (st.update) {       // a downloaded update is the first thing in every section, where it can be seen
+    const up = document.createElement('div'); up.className = 'set-upd';
+    const l = document.createElement('div'); l.className = 'lbl';
     const b = document.createElement('b'); b.textContent = 'Version ' + st.update + ' is ready';
-    const d = document.createElement('span'); d.className = 'dim';
-    d.textContent = s.autoUpdate !== false ? 'Installs by itself when you step away' : 'Takes a few seconds, then Peeky is back';
+    const d = document.createElement('span'); d.textContent = s.autoUpdate !== false ? 'Installs by itself when you step away' : 'Takes a few seconds, then Peeky is back';
     l.append(b, d);
     const go = document.createElement('button'); go.className = 'go solid'; go.textContent = 'Install now';
     go.addEventListener('click', () => { go.textContent = 'Installing…'; window.qazi.updateInstall(); });
-    row.append(ic, l, go);
-    stackList.appendChild(row);
+    up.append(l, go); pane.appendChild(up);
   }
-  SETTINGS_UI.forEach(([type, key, label, a, b, unit], i) => {
-    const row = document.createElement('div'); row.className = 'row set'; row.style.setProperty('--i', Math.min(i, 6));
-    const l = document.createElement('span'); l.className = 'lbl'; l.textContent = label; row.appendChild(l);
-    if (type === 'toggle') {
-      const on = key === 'autoStart' ? !!s.autoStartOn : s[key] !== false;
-      const sw = document.createElement('button'); sw.className = 'sw' + (on ? ' on' : '');
-      sw.addEventListener('click', () => { sw.classList.toggle('on'); window.qazi.setSetting(key, !on); });
-      row.appendChild(sw);
-    } else if (type === 'seg') {
-      const seg = document.createElement('div'); seg.className = 'seg';
-      for (const [val, text] of a) {
-        const bt = document.createElement('button'); bt.textContent = text; if ((s[key] || a[0][0]) === val) bt.className = 'on';
-        bt.addEventListener('click', () => window.qazi.setSetting(key, val));
-        seg.appendChild(bt);
-      }
-      row.appendChild(seg);
-    } else if (type === 'swatch') {
-      const now = s[key] || a[0];
-      const name = document.createElement('span'); name.className = 'dim swn'; name.textContent = now === 'sky' ? 'Cover colours' : now === 'black' ? 'Black' : THEMES[now].name;
-      const box = document.createElement('div'); box.className = 'sws';
-      for (const val of a) {
-        const bt = document.createElement('button'); bt.className = 'sw-' + val + (val === now ? ' on' : '');
-        bt.title = val === 'sky' ? 'Violet night sky' : val === 'black' ? 'Plain black' : THEMES[val].name;
-        bt.addEventListener('click', () => window.qazi.setSetting(key, val));
-        box.appendChild(bt);
-      }
-      row.append(name, box);
-    } else if (type === 'step') {
-      const cur = clamp(Number(s[key]) || a, a, b);
-      const mk = (icon, d) => { const bt = document.createElement('button'); bt.className = 'ib small'; bt.innerHTML = svg(icon); bt.addEventListener('click', () => window.qazi.setSetting(key, clamp(cur + d, a, b))); return bt; };
-      const num = document.createElement('span'); num.className = 'num'; num.textContent = cur + unit;
-      row.append(mk('minus', -1), num, mk('plus', 1));
-    } else if (type === 'button') {
-      const bt = document.createElement('button'); bt.className = 'go'; bt.textContent = a; bt.addEventListener('click', () => { if (key === 'tour') setStack(true, 'tour'); else window.qazi.action(key); });
-      row.appendChild(bt);
-    }
-    stackList.appendChild(row);
-  });
-  const info = document.createElement('div'); info.className = 'row set info';
-  info.textContent = (s.appName || 'Peeky') + ' ' + (s.version || '');
-  const up = document.createElement('button'); up.className = 'go'; up.textContent = st.update ? 'Install ' + st.update : 'Check for updates';
-  up.addEventListener('click', async () => {
-    if (st.update) { window.qazi.updateInstall(); return; }
-    up.textContent = 'Checking…';
-    const r = await window.qazi.updateCheck();
-    if (r.startsWith('ready')) { st.update = r.slice(6); gearBadge.classList.add('on'); renderStack(); return; }
-    else up.textContent = r === 'none' ? 'Up to date' : 'Could not check';
-  });
-  info.appendChild(up);
-  stackList.appendChild(info);
+  const tab = SETTINGS_TABS.find((t) => t[0] === setTab) || SETTINGS_TABS[0];
+  for (const key of tab[3]) {
+    const [type, label, hint] = SETTINGS[key];
+    const row = document.createElement('div'); row.className = 'srow' + (type === 'swatch' ? ' tall' : '');
+    const l = document.createElement('div'); l.className = 'lbl';
+    const b = document.createElement('b'); b.textContent = label; l.appendChild(b);
+    const sub = type === 'swatch' ? ((s[key] || 'black') === 'black' ? 'Black' : THEMES[s[key]] ? THEMES[s[key]].name : '') : hint;
+    if (sub) { const h = document.createElement('span'); h.textContent = sub; l.appendChild(h); }
+    row.append(l, settingControl(key, s));
+    pane.appendChild(row);
+  }
+  if (setTab === 'general' && !st.update) {
+    const row = document.createElement('div'); row.className = 'srow';
+    const l = document.createElement('div'); l.className = 'lbl'; const b = document.createElement('b'); b.textContent = 'Updates'; l.appendChild(b);
+    const h = document.createElement('span'); h.textContent = 'You have ' + (s.version || ''); l.appendChild(h);
+    const up = document.createElement('button'); up.className = 'go'; up.textContent = 'Check now';
+    up.addEventListener('click', async () => {
+      up.textContent = 'Checking…';
+      const r = await window.qazi.updateCheck();
+      if (r.startsWith('ready')) { st.update = r.slice(6); gearBadge.classList.add('on'); renderStack(); return; }
+      up.textContent = r === 'none' ? 'Up to date' : 'Could not check';
+    });
+    row.append(l, up); pane.appendChild(row);
+  }
+  card.append(tabs, pane);
+  stackList.appendChild(card);
 }
 // What Peeky can do: one row per feature, under the pill. A click on a row tries the thing itself.
 const TOUR = [
@@ -1963,7 +2289,8 @@ const applySettings = (s) => {
   st.deviceAlerts = s.deviceAlerts !== false;
   st.shelfOn = s.shelf !== false;
   st.visuals = s.visuals !== false;
-  st.skin = ['nebula', 'crystal', 'ember', 'reactor', 'venom'].includes(s.skin) ? s.skin : 'black';
+  st.skin = ['nebula', 'crystal', 'ember', 'reactor', 'venom', 'aurora', 'neon'].includes(s.skin) ? s.skin : 'black';
+  document.body.classList.toggle('skin-neon', st.skin === 'neon'); applyPal();
   st.musicTheme = THEMES[s.musicTheme] ? s.musicTheme : 'sky';
   st.smartCopy = s.smartCopy !== false;
   st.react = s.musicReact !== false;

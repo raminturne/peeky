@@ -2,9 +2,11 @@
 #![windows_subsystem = "windows"]
 
 mod audio;
+mod beam;
 mod clip;
 mod hit;
 mod media;
+mod mon;
 mod net;
 mod ocr;
 mod notif;
@@ -277,6 +279,27 @@ fn remember_user(user: &str) {
     }
 }
 #[tauri::command]
+fn set_mon(on: bool) {
+    mon::ON.store(on, SeqCst)
+}
+#[tauri::command(async)]
+fn beam_start() -> Value {
+    beam::start()
+}
+#[tauri::command(async)]
+fn beam_pick_dir() -> String {
+    beam::choose_dir()
+}
+#[tauri::command]
+fn beam_stop(force: bool) -> bool {
+    if force {
+        beam::stop();
+        false
+    } else {
+        beam::release()
+    }
+}
+#[tauri::command]
 fn fg_context() -> Value {
     hit::fg_context()
 }
@@ -387,7 +410,7 @@ fn main() {
             shelf_get, shelf_add, shelf_add_data, shelf_add_url, shelf_remove, shelf_clear, shelf_reveal, shelf_drag, open_download,
             settings_get, settings_set, action, open_url, ocr_done, speedo_cmd, update_check, update_install,
             notes_get, note_save, note_pin, note_fired, note_remove,
-            vault_list, vault_generate, vault_save, vault_edit, fg_context, vault_copy, copy_secret, vault_reveal, vault_remove, debug_out
+            vault_list, vault_generate, vault_save, vault_edit, fg_context, set_mon, beam_start, beam_stop, beam_pick_dir, vault_copy, copy_secret, vault_reveal, vault_remove, debug_out
         ])
         .setup(move |app| {
             let _ = sys::APP.set(app.handle().clone());
@@ -435,6 +458,7 @@ fn main() {
             notif::scan_shortcuts();
             hit::start_hotkey();
             update::start();
+            mon::start();
             // speedo::start();   // parked: Speedo has no control pipe yet, so there is nothing to talk to
             if let Some(d) = debug.clone() {
                 start_debug(win, d);

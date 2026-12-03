@@ -113,9 +113,10 @@ pub fn start() {
         let (mut last, mut last_emit, mut was_near) = ((i32::MIN, i32::MIN), Instant::now(), false);
         let (mut down, mut ours, mut tick, mut said_at) = (false, false, 0u64, 0u64);
         place(h);
+        let mut calm = false; // the cursor is nowhere near the island and nothing holds the mouse: look less often
         loop {
-            std::thread::sleep(Duration::from_millis(16));
-            tick += 1;
+            std::thread::sleep(Duration::from_millis(if calm { 60 } else { 16 }));
+            tick += if calm { 4 } else { 1 };
             if !IsWindow(Some(h)).as_bool() {
                 break;
             }
@@ -127,10 +128,10 @@ pub fn start() {
             }
             if !DRAGGING.load(SeqCst) {
                 apply_style(h);
-                if tick % 300 == 0 {
+                if tick % 300 < if calm { 4 } else { 1 } {
                     let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                 }
-                if tick % 120 == 0 {
+                if tick % 120 < if calm { 4 } else { 1 } {
                     place(h);
                 }
             }
@@ -143,6 +144,8 @@ pub fn start() {
             let scale = GetDpiForWindow(h).max(96) as f64 / 96.0;
             let (x, y) = ((pt.x - r.left) as f64 / scale, (pt.y - r.top) as f64 / scale);
             let near = x > -80.0 && x < WIN_W + 80.0 && y > -80.0 && y < WIN_H + 80.0;
+            // a wider ring wakes the fast pace before the cursor arrives
+            calm = !(x > -400.0 && x < WIN_W + 400.0 && y > -300.0 && y < WIN_H + 300.0) && !INTERACTIVE.load(SeqCst) && !TYPING.load(SeqCst) && !DRAGGING.load(SeqCst) && !down;
             if (near || was_near) && (pt.x, pt.y) != last && last_emit.elapsed() >= Duration::from_millis(30) {
                 last = (pt.x, pt.y);
                 last_emit = Instant::now();
