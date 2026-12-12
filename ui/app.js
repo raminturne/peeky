@@ -149,6 +149,7 @@ function pickView() {
   return 'idle';
 }
 const dragging = () => st.shelfOn && Date.now() - st.dragAt < 350;
+let stopAuraNow = null;
 function updateTuck() {
   const now = Date.now();
   const want = !st.force && (st.full || (st.autoHide && st.covered));
@@ -161,9 +162,14 @@ function updateTuck() {
   if (tucked !== st.tucked) {
     st.tucked = tucked;
     island.classList.toggle('tucked', tucked);
+    document.body.classList.toggle('tucked', tucked);
     glow.classList.toggle('off', tucked);
-    if (tucked && st.hover) { st.hover = false; island.classList.remove('hover'); syncMouse(); }
-    if (!tucked) evalHover(st.cx, st.cy);    // the cursor may already be resting where the pill lands
+    if (tucked) {
+      if (stopAuraNow) stopAuraNow();
+      if (st.hover) { st.hover = false; island.classList.remove('hover'); syncMouse(); }
+    } else {
+      evalHover(st.cx, st.cy);    // the cursor may already be resting where the pill lands
+    }
   }
 }
 function render() {
@@ -188,7 +194,7 @@ function render() {
     views[v].classList.add('on');
     cur = v;
   }
-  const w = clamp(Math.ceil(views[cur].offsetWidth), 70, 680);
+  const w = clamp(Math.ceil(views[cur].offsetWidth), 70, 720);
   if (island.dataset.w !== String(w)) {
     island.dataset.w = w;
     island.style.width = w + 'px';
@@ -364,7 +370,7 @@ const inUse = () => !st.tucked && (st.stackOpen || st.typing || !!st.manual || (
 function placeSide() {
   const w = island.clientWidth;
   side.style.left = `calc(50% + ${w / 2 + 8}px)`;
-  side.style.maxWidth = Math.max(30, 370 - w / 2 - 14) + 'px';
+  side.style.maxWidth = Math.max(30, 390 - w / 2 - 14) + 'px';
 }
 function sideShow(n) {
   sideN = n;
@@ -531,7 +537,7 @@ function startPillDrag(e, kind, id, icon, label, el, fromBranchId) {
   if (e.button !== 0) return;
   closeCtx();
   const sx = e.clientX, sy = e.clientY, pid = e.pointerId;
-  let active = false, ghost = null, ghostSub = null, target = null;
+  let active = false, ghost = null, ghostTag = null, target = null;
   let barBtns = [];
 
   const clearMarks = () => {
@@ -565,7 +571,7 @@ function startPillDrag(e, kind, id, icon, label, el, fromBranchId) {
             else { index = i + 1; markEl = tiles[i]; markCls = 'drop-after'; }
           }
         }
-        return { type: 'branch-list', gid, index, markEl, markCls, hint: fromBranchId === gid ? 'Reorder' : 'Add to branch' };
+        return { type: 'branch-list', gid, index, markEl, markCls, hint: fromBranchId === gid ? '' : 'Add to branch' };
       }
     }
     // 3. Direct top pill bar (#t-bar): reorder, merge onto another tool into a new branch, or drop into a branch
@@ -584,13 +590,13 @@ function startPillDrag(e, kind, id, icon, label, el, fromBranchId) {
             return { type: 'merge', targetId: b.dataset.act, el: b, hint: '+ New branch' };
           }
           const before = relX < 0.5;
-          return { type: 'bar-pos', index: before ? i : i + 1, el: b, cls: before ? 'drop-before' : 'drop-after', hint: 'Reorder' };
+          return { type: 'bar-pos', index: before ? i : i + 1, el: b, cls: before ? 'drop-before' : 'drop-after', hint: '' };
         }
       }
       const firstR = barBtns[0].getBoundingClientRect();
       const lastR = barBtns[barBtns.length - 1].getBoundingClientRect();
-      if (cx < firstR.left) return { type: 'bar-pos', index: 0, el: barBtns[0], cls: 'drop-before', hint: 'Move first' };
-      if (cx > lastR.right) return { type: 'bar-pos', index: barBtns.length, el: barBtns[barBtns.length - 1], cls: 'drop-after', hint: 'Move last' };
+      if (cx < firstR.left) return { type: 'bar-pos', index: 0, el: barBtns[0], cls: 'drop-before', hint: '' };
+      if (cx > lastR.right) return { type: 'bar-pos', index: barBtns.length, el: barBtns[barBtns.length - 1], cls: 'drop-after', hint: '' };
     }
     return null;
   };
@@ -604,14 +610,15 @@ function startPillDrag(e, kind, id, icon, label, el, fromBranchId) {
       barBtns = [...$$('#t-bar .ib')];
       if (!fromBranchId && st.stackOpen) setStack(false);
       showPillDock(kind, id, fromBranchId);
-      ghost = document.createElement('div'); ghost.className = 'tb-ghost';
-      ghost.innerHTML = svg(icon) + '<span>' + label + '</span>';
-      ghostSub = document.createElement('span'); ghostSub.className = 'sub'; ghostSub.style.display = 'none';
-      ghost.appendChild(ghostSub);
-      document.body.appendChild(ghost);
+      ghost = document.createElement('div'); ghost.className = 'pill-ghost';
+      ghost.innerHTML = svg(icon);
+      ghostTag = document.createElement('div'); ghostTag.className = 'pill-ghost-tag'; ghostTag.style.display = 'none';
+      document.body.append(ghost, ghostTag);
     }
     ghost.style.left = ev.clientX + 'px';
     ghost.style.top = ev.clientY + 'px';
+    ghostTag.style.left = ev.clientX + 'px';
+    ghostTag.style.top = ev.clientY + 'px';
     clearMarks();
     target = computeTarget(ev.clientX, ev.clientY);
     if (target) {
@@ -620,10 +627,10 @@ function startPillDrag(e, kind, id, icon, label, el, fromBranchId) {
       else if (target.type === 'merge') target.el.classList.add('drop-merge');
       else if (target.type === 'bar-pos') target.el.classList.add(target.cls);
       else if (target.type === 'branch-list' && target.markEl) target.markEl.classList.add(target.markCls);
-      if (target.hint) { ghostSub.textContent = target.hint; ghostSub.style.display = ''; }
-      else ghostSub.style.display = 'none';
+      if (target.hint) { ghostTag.textContent = target.hint; ghostTag.style.display = ''; }
+      else ghostTag.style.display = 'none';
     } else {
-      ghostSub.style.display = 'none';
+      ghostTag.style.display = 'none';
     }
   };
 
@@ -634,6 +641,7 @@ function startPillDrag(e, kind, id, icon, label, el, fromBranchId) {
     try { el.releasePointerCapture(pid); } catch { /* ignore */ }
     clearMarks();
     if (ghost) ghost.remove();
+    if (ghostTag) ghostTag.remove();
     el.classList.remove('bar-dragging');
     hidePillDock();
     if (!active) return;
@@ -875,6 +883,18 @@ function calendarSubItems() {
     run: () => { st.calendar = id; window.qazi.setCalendar(id); tick(); render(); },
   }));
 }
+function themeSubItems() {
+  const defs = [
+    ['black', 'Black'], ['snow', 'Snow (برف)'], ['nebula', 'Nebula'], ['crystal', 'Sapphire'],
+    ['ember', 'Ember'], ['reactor', 'Reactor'], ['venom', 'Venom'], ['aurora', 'Aurora'], ['neon', 'Neon edge'],
+  ];
+  return defs.map(([id, label]) => ({
+    icon: st.skin === id ? 'check' : 'drop',
+    label,
+    tone: st.skin === id ? 'accent' : '',
+    run: () => window.qazi.setSetting('skin', id),
+  }));
+}
 function buildContextMenu(target) {
   // 1. Text inputs: Cut / Copy / Paste / Select all
   const inp = target.closest('input, textarea');
@@ -1077,6 +1097,7 @@ function buildContextMenu(target) {
       { icon: 'power', label: st.power.active ? 'Manage Shutdown Timer…' : 'Shutdown / Sleep Timer…', run: () => { st.holdUntil = Date.now() + 5000; setStack(true, 'power'); } },
       'sep',
       { icon: 'cal', label: 'Calendar', sub: calendarSubItems() },
+      { icon: 'drop', label: 'Theme', sub: themeSubItems() },
       { icon: 'eye', label: st.face === 'eyes' ? 'Resting pill: Eyes → Clock' : 'Resting pill: Clock → Eyes', run: () => window.qazi.setSetting('face', st.face === 'eyes' ? 'clock' : 'eyes') },
       ...toolbarPrefsItems(),
       'sep',
@@ -1418,6 +1439,7 @@ const THEMES = {
   venom: { name: 'Venom', pal: ['#3a3d47', '#8a8f9c', '#e6eaf2'] },
   aurora: { name: 'Aurora', pal: ['#0f8f6a', '#22c7c0', '#7a5cff'] },
   neon: { name: 'Neon edge', pal: ['#7a55f0', '#22d3ee', '#ff4fd8'] },      // drawn by the stylesheet alone: a thin ring of colour turning around a black pill
+  snow: { name: 'Snow', pal: ['#7eb8f0', '#b8dcff', '#eef7ff'] },          // obsidian pill crowned with a frosted snow ridge & gentle top-down snowfall
   cloud: { name: 'Storm cloud', pal: ['#7f93b3', '#b9c8e0', '#ffffff'] },
   water: { name: 'Water', pal: ['#0b5fd6', '#1aa6e8', '#5fe0e6'] },
   lava: { name: 'Lava', pal: ['#e02a0c', '#ff7a18', '#ffd24a'] },
@@ -1579,7 +1601,7 @@ function sampleLevels(t, playing) {
 }
 
 // ------------------------------------------------------------ the night sky: gradient, drifting lights, twinkling stars
-const SKY_W = 680, SKY_H = 42;
+const SKY_W = 720, SKY_H = 42;
 const sky = $('#sky'), skyG = sky.getContext('2d');
 function sizeSky() {
   const dpr = window.devicePixelRatio || 1;
@@ -1719,6 +1741,23 @@ const PAINT = {
     }
     drawStars(g, t, dt, x0, x1, W, A * 0.55, 3);
   },
+  // winter snow: sleek dark obsidian pill with a cool frost sheen along the top rim
+  snow(g, t, dt, x0, x1, W, A) {
+    const bg = g.createLinearGradient(0, 0, 0, SKY_H);
+    bg.addColorStop(0, '#090d16'); bg.addColorStop(0.45, '#06080f'); bg.addColorStop(1, '#040509');
+    g.globalAlpha = A; g.fillStyle = bg; g.fillRect(x0, 0, W, SKY_H);
+    const frost = g.createLinearGradient(0, 0, 0, 10);
+    frost.addColorStop(0, `rgba(210,235,255,${(0.16 + energy * 0.1).toFixed(3)})`);
+    frost.addColorStop(1, 'rgba(210,235,255,0)');
+    g.fillStyle = frost; g.fillRect(x0, 0, W, 10);
+    if (energy > 0.02) {
+      g.globalCompositeOperation = 'lighter';
+      const rg = g.createRadialGradient(x0 + W * (0.5 + 0.25 * Math.sin(t * 0.0007)), 0, 0, x0 + W * 0.5, 0, W * 0.45);
+      rg.addColorStop(0, `rgba(175,220,255,${clamp(energy * 0.22, 0, 0.2).toFixed(3)})`);
+      rg.addColorStop(1, 'rgba(175,220,255,0)');
+      g.fillStyle = rg; g.fillRect(x0, 0, W, SKY_H);
+    }
+  },
 };
 for (const k of Object.keys(LIQ)) PAINT[k] = (g, t, dt, x0, x1, W, A) => paintLiquid(g, t, x0, x1, W, A, LIQ[k]);
 
@@ -1833,14 +1872,21 @@ function drawGoo(t, dt, on, live) {
 }
 // The cloud outside the pill: puffs all round its edge (melted together like the goo), and under a thundercloud
 // rain, and a bolt of lightning on every strong beat.
+const FX_W = 780, FX_H = 120;
 const fx = $('#fx'), fxG = fx.getContext('2d');
+function sizeFx() {
+  const dpr = window.devicePixelRatio || 1;
+  fx.width = Math.round(FX_W * dpr); fx.height = Math.round(FX_H * dpr);
+  fxG.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+sizeFx(); window.addEventListener('resize', sizeFx);
 const puffs = Array.from({ length: 52 }, () => [Math.random(), Math.random(), Math.random() * 6.283]);
 const drops = Array.from({ length: 26 }, () => ({ x: Math.random(), y: Math.random(), v: 0.9 + Math.random() * 0.8 }));
 const bolts = [];
 let cloudOn = false, lastBolt = 0;
 function drawCloud(t, dt, on, live) {
   if (!on) {
-    if (cloudOn) { cloudOn = false; storm = 0; strike = 0; gooG.clearRect(0, 0, goo.width, goo.height); fxG.clearRect(0, 0, fx.width, fx.height); goo.style.opacity = 0; document.body.classList.remove('daylight', 'cloud'); }
+    if (cloudOn) { cloudOn = false; storm = 0; strike = 0; gooG.clearRect(0, 0, goo.width, goo.height); fxG.clearRect(0, 0, FX_W, FX_H); goo.style.opacity = 0; document.body.classList.remove('daylight', 'cloud'); }
     return;
   }
   if (!cloudOn) { cloudOn = true; goo.style.opacity = 1; document.body.classList.add('cloud'); }
@@ -1857,7 +1903,7 @@ function drawCloud(t, dt, on, live) {
     const out = -1 + b * 3.5;
     g.beginPath(); g.arc(x + nx * out, y + ny * out, 6.5 + a * 5 + (ny < -0.5 ? 2 : 0) + Math.sin(t * 0.0011 + ph) * 1.2 + bass * 2.5 * storm, 0, 6.283); g.fill();
   }
-  const f = fxG; f.clearRect(0, 0, fx.width, fx.height);
+  const f = fxG; f.clearRect(0, 0, FX_W, FX_H);
   if (storm < 0.25) return;
   f.strokeStyle = `rgba(170,195,235,${(0.5 * storm).toFixed(2)})`; f.lineWidth = 1; f.beginPath();
   for (const d of drops) {
@@ -1888,10 +1934,10 @@ const drips = Array.from({ length: 9 }, () => ({ x: Math.random(), len: 0, phase
 const embers = [];
 let bodyOn = null;
 function drawBody(t, dt, key, live) {
-  if (!key) { if (bodyOn) { bodyOn = null; gooG.clearRect(0, 0, goo.width, goo.height); fxG.clearRect(0, 0, fx.width, fx.height); goo.style.opacity = 0; embers.length = 0; } return; }
+  if (!key) { if (bodyOn) { bodyOn = null; gooG.clearRect(0, 0, goo.width, goo.height); fxG.clearRect(0, 0, FX_W, FX_H); goo.style.opacity = 0; embers.length = 0; } return; }
   if (bodyOn !== key) { bodyOn = key; goo.style.opacity = 1; for (const d of drips) { d.phase = 0; d.at = t + Math.random() * 1500; } }
   const P = SCENE[key], g = gooG, f = fxG, W = island.clientWidth, cx = goo.width / 2;
-  g.clearRect(0, 0, goo.width, goo.height); f.clearRect(0, 0, fx.width, fx.height);
+  g.clearRect(0, 0, goo.width, goo.height); f.clearRect(0, 0, FX_W, FX_H);
   g.fillStyle = sceneGrad(g, P.stops, 0);
   const L = 2 * Math.max(0, W - SKY_H) + Math.PI * SKY_H;
   g.beginPath();
@@ -1937,10 +1983,10 @@ const icicles = Array.from({ length: 44 }, () => ({ w: 5 + Math.random() * 6, le
 const flakes = Array.from({ length: 22 }, () => ({ x: Math.random(), y: Math.random(), v: 0.12 + Math.random() * 0.2, ph: Math.random() * 6.283 }));
 let iceOn = false;
 function drawIce(t, dt, on, live) {
-  if (!on) { if (iceOn) { iceOn = false; fxG.clearRect(0, 0, fx.width, fx.height); document.body.classList.remove('daylight'); } return; }
+  if (!on) { if (iceOn) { iceOn = false; fxG.clearRect(0, 0, FX_W, FX_H); document.body.classList.remove('daylight'); } return; }
   if (!iceOn) { iceOn = true; document.body.classList.add('daylight'); }
-  const f = fxG, W = island.clientWidth, cx = fx.width / 2, x0 = cx - W / 2;
-  f.clearRect(0, 0, fx.width, fx.height);
+  const f = fxG, W = island.clientWidth, cx = FX_W / 2, x0 = cx - W / 2;
+  f.clearRect(0, 0, FX_W, FX_H);
   f.fillStyle = sceneGrad(f, ICE, 0);
   f.beginPath(); f.roundRect(x0 - 1, 7, W + 2, SKY_H + 2, 19); f.fill();           // a rim of ice just outside the pill
   let x = x0 + 15, i = 0;
@@ -1960,26 +2006,133 @@ function drawIce(t, dt, on, live) {
   if (live && bass > 0.3) for (let k = 0; k < 3; k++) { f.globalAlpha = bass; sparkle(f, x0 + 12 + ((k * 0.37 + t * 0.0002) % 1) * (W - 24), 13 + k * 9, 3 + bass * 4); }
   f.globalAlpha = 1;
 }
+// Snow: dark obsidian pill crowned with a frosted undulating snow ridge along its top edge,
+// plus delicate snowflakes drifting gently from top to bottom (vanishes completely when tucked).
+const snowFlakes = Array.from({ length: 52 }, (_, i) => ({
+  u: Math.random() - 0.5,
+  y: Math.random() * FX_H,
+  vy: 15 + Math.random() * 22,
+  r: 0.65 + Math.random() * 1.15,
+  ph: Math.random() * 6.283,
+  swaySp: 0.7 + Math.random() * 1.3,
+  swayAmp: 3 + Math.random() * 8,
+  a: 0.42 + Math.random() * 0.52,
+  star: i % 6 === 0,
+  cool: i % 3 === 0,
+}));
+let snowOn = false;
+function drawSnow(t, dt, on, live) {
+  if (!on) {
+    if (snowOn) { snowOn = false; fxG.clearRect(0, 0, FX_W, FX_H); document.body.classList.remove('snow'); }
+    return;
+  }
+  if (!snowOn) { snowOn = true; document.body.classList.add('snow'); }
+  const f = fxG;
+  f.clearRect(0, 0, FX_W, FX_H);
+  const fr = fx.getBoundingClientRect(), ir = island.getBoundingClientRect();
+  const W = ir.width || island.clientWidth, H = ir.height || island.clientHeight || SKY_H;
+  const x0 = ir.left - fr.left, top = ir.top - fr.top, cx = x0 + W / 2, R = H / 2;
+  const vis = clamp(skyA * 1.15, 0, 1) * clamp((top + 10) / 16, 0, 1);
+  if (vis <= 0.01) return;
+
+  // 1. Frosted snowcap ridge resting right along the upper border & rounded shoulders of the pill
+  const xL = x0 + R * 0.36, xR = x0 + W - R * 0.36, ridgeW = Math.max(8, xR - xL);
+  const steps = clamp(Math.ceil(ridgeW / 3), 16, 220);
+  const edgeY = (x) => {
+    if (x < x0 + R) { const dx = (x0 + R) - x; return top + R - Math.sqrt(Math.max(0, R * R - dx * dx)); }
+    if (x > x0 + W - R) { const dx = x - (x0 + W - R); return top + R - Math.sqrt(Math.max(0, R * R - dx * dx)); }
+    return top;
+  };
+  const topPts = [];
+  f.save();
+  f.globalAlpha = vis * 0.96;
+  f.beginPath();
+  for (let i = 0; i <= steps; i++) {
+    const u = i / steps, x = xL + u * ridgeW, ey = edgeY(x);
+    const taper = Math.pow(Math.sin(u * Math.PI), 0.45);
+    const wave = 2.45 + 0.62 * Math.sin(x * 0.048 + 0.7) + 0.42 * Math.sin(x * 0.115 + 2.1) + 0.22 * Math.cos(x * 0.22 - 0.5);
+    const y = ey - wave * taper;
+    topPts.push([x, y]);
+    if (i === 0) f.moveTo(x, y); else f.lineTo(x, y);
+  }
+  for (let i = steps; i >= 0; i--) {
+    const u = i / steps, x = xL + u * ridgeW, ey = edgeY(x);
+    const taper = Math.pow(Math.sin(u * Math.PI), 0.45);
+    const over = (0.65 + 0.32 * Math.sin(x * 0.08 + 1.2)) * taper;
+    f.lineTo(x, ey + over);
+  }
+  f.closePath();
+  const rg = f.createLinearGradient(0, top - 4.2, 0, top + 2.4);
+  rg.addColorStop(0, '#ffffff');
+  rg.addColorStop(0.55, '#e4f2ff');
+  rg.addColorStop(1, '#a9d0f6');
+  f.fillStyle = rg;
+  f.shadowColor = 'rgba(185,224,255,0.55)';
+  f.shadowBlur = 4.5;
+  f.fill();
+  f.shadowBlur = 0;
+  f.beginPath();
+  for (let i = 0; i < topPts.length; i++) {
+    if (i === 0) f.moveTo(topPts[i][0], topPts[i][1]); else f.lineTo(topPts[i][0], topPts[i][1]);
+  }
+  f.strokeStyle = 'rgba(255,255,255,0.9)';
+  f.lineWidth = 0.75;
+  f.stroke();
+  f.restore();
+
+  // 2. Gentle snowfall drifting strictly top-to-bottom across and below the pill
+  const span = W + 68;
+  const n = clamp(Math.round(span / 14), 16, snowFlakes.length);
+  const boost = live ? 1 + energy * 1.4 : 1;
+  for (let i = 0; i < n; i++) {
+    const s = snowFlakes[i];
+    s.y += s.vy * dt * boost;
+    if (s.y > FX_H + 3) {
+      s.y = -2 - Math.random() * 8;
+      s.u = Math.random() - 0.5;
+    }
+    const sway = Math.sin(t * 0.0012 * s.swaySp + s.ph) * s.swayAmp;
+    const x = cx + s.u * span + sway;
+    const vFade = clamp(s.y / 9, 0, 1) * clamp((FX_H - s.y) / 38, 0, 1);
+    const hFade = clamp((0.52 - Math.abs(s.u)) / 0.12, 0, 1);
+    const overPill = x > x0 + 4 && x < x0 + W - 4 && s.y > top + 3 && s.y < top + H - 2;
+    const tw = 0.72 + 0.28 * Math.sin(t * 0.0024 * s.swaySp + s.ph * 2);
+    const a = vis * s.a * vFade * hFade * tw * (overPill ? 0.52 : 1);
+    if (a < 0.02) continue;
+    f.globalAlpha = a;
+    f.fillStyle = s.cool ? '#d4ebff' : '#ffffff';
+    if (s.star) sparkle(f, x, s.y, s.r * (live ? 1.9 + bass * 0.9 : 1.9));
+    else { f.beginPath(); f.arc(x, s.y, s.r, 0, 6.283); f.fill(); }
+  }
+  f.globalAlpha = 1;
+}
 // whichever of these the current skin needs; the rest are switched off first so two never share the canvas
 let aura = null;
 function drawAura(t, dt, live) {
-  const want = !st.tucked && skyA > 0.5 && ['venom', 'cloud', 'water', 'lava', 'ice'].includes(lookNow) ? lookNow : null;
-  if (want !== aura) { drawGoo(t, 0, false); drawCloud(t, 0, false); drawBody(t, 0, null); drawIce(t, 0, false); aura = want; document.body.classList.toggle('scene', !!want); document.body.classList.toggle('venom', want === 'venom'); }
+  const want = !st.tucked && ((lookNow === 'snow' && skyA > 0.12) || (skyA > 0.5 && ['venom', 'cloud', 'water', 'lava', 'ice'].includes(lookNow))) ? lookNow : null;
+  if (want !== aura) {
+    drawGoo(t, 0, false); drawCloud(t, 0, false); drawBody(t, 0, null); drawIce(t, 0, false); drawSnow(t, 0, false);
+    aura = want;
+    document.body.classList.toggle('scene', !!(want && want !== 'snow'));
+    document.body.classList.toggle('venom', want === 'venom');
+  }
   if (want === 'venom') drawGoo(t, dt, true, live);
+  else if (want === 'snow') drawSnow(t, dt, true, live);
   else if (want === 'cloud') drawCloud(t, dt, true, live);
   else if (want === 'ice') drawIce(t, dt, true, live);
   else if (want) drawBody(t, dt, want, live);
 }
+stopAuraNow = () => drawAura(performance.now(), 0, false);
 let dimA = 1;
 function drawLook(t, dt, live) {
   const g = skyG;
   g.clearRect(0, 0, SKY_W, SKY_H);
   if (skyA < 0.01) return;
   // behind a row of buttons or a line of text the skin steps back, so everything stays easy to read
-  const want = cur === 'idle' || ['cloud', 'water', 'lava', 'ice'].includes(lookDrawn) ? 1 : cur === 'media' || cur === 'held' ? 0.72 : lookDrawn === 'sky' ? 0.8 : 0.55;
+  const want = cur === 'idle' || ['snow', 'cloud', 'water', 'lava', 'ice'].includes(lookDrawn) ? 1 : cur === 'media' || cur === 'held' ? 0.72 : lookDrawn === 'sky' ? 0.8 : 0.55;
   dimA += (want - dimA) * 0.18;
   const W = island.clientWidth, x0 = (SKY_W - W) / 2;
-  (PAINT[lookDrawn] || paintSky)(g, t, dt, x0, x0 + W, W, skyA * dimA * (live || ['cloud', 'water', 'lava', 'ice'].includes(lookDrawn) ? 1 : 0.9));
+  (PAINT[lookDrawn] || paintSky)(g, t, dt, x0, x0 + W, W, skyA * dimA * (live || ['snow', 'cloud', 'water', 'lava', 'ice'].includes(lookDrawn) ? 1 : 0.9));
   g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
 }
 const barsC = $('#bars'), barsG = barsC.getContext('2d');
@@ -2002,13 +2155,13 @@ function frameBody(t) {
   skyA += ((look ? 1 : 0) - skyA) * 0.07;
   island.classList.toggle('sky', skyA > 0.4);
   paintSeek();
+  if (st.tucked) { drawAura(t, 0, false); lastT = t; return 160; }
   if (!playing && energy < 0.004) {
     if (skyA < 0.01) {
       if (idleFrames++ === 2) { drawAura(t, 0, false); glow.style.opacity = 0; skyG.clearRect(0, 0, SKY_W, SKY_H); barsG.clearRect(0, 0, barsC.width, barsC.height); }
       lastT = t;
       return 200;
     }
-    if (st.tucked) { drawAura(t, 0, false); return 160; }
     const gap = (aura ? 24 : 50) - (t - lastPaint);
     if (gap > 0) return Math.max(4, gap);       // a resting skin moves slowly: about 20 frames a second is plenty
   }
@@ -3447,7 +3600,7 @@ const SETTINGS = {
   autoUpdate: ['toggle', 'Update automatically', 'Installs when you step away'],
   noteHotkey: ['toggle', 'Keyboard shortcuts', 'Ctrl+Alt + Space / N / T / P / Q'],
   tour: ['button', 'What Peeky can do', '', 'Show me'],
-  skin: ['swatch', 'Theme', '', ['black', 'nebula', 'crystal', 'ember', 'reactor', 'venom', 'aurora', 'neon']],        // cloud, water, lava and ice are parked until they are finished
+  skin: ['swatch', 'Theme', '', ['black', 'nebula', 'crystal', 'ember', 'reactor', 'venom', 'aurora', 'neon', 'snow']],        // cloud, water, lava and ice are parked until they are finished
   iconSize: ['seg', 'Icon size', '', [['normal', 'Normal'], ['large', 'Large']]],
   musicReact: ['toggle', 'Theme moves with music'],
   visuals: ['toggle', 'Night sky with music', 'On the black theme'],
@@ -3857,7 +4010,7 @@ const applySettings = (s) => {
   st.iconSize = s.iconSize === 'normal' ? 'normal' : 'large';
   document.body.classList.toggle('icons-lg', st.iconSize === 'large');
   st.toolbar = C.normalizeToolbar(s.toolbar);
-  st.skin = ['nebula', 'crystal', 'ember', 'reactor', 'venom', 'aurora', 'neon'].includes(s.skin) ? s.skin : 'black';
+  st.skin = ['nebula', 'crystal', 'ember', 'reactor', 'venom', 'aurora', 'neon', 'snow'].includes(s.skin) ? s.skin : 'black';
   document.body.classList.toggle('skin-neon', st.skin === 'neon'); applyPal();
   st.musicTheme = THEMES[s.musicTheme] ? s.musicTheme : 'sky';
   st.smartCopy = s.smartCopy !== false;

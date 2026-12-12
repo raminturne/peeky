@@ -38,7 +38,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 }
 
 /* the music night sky (gradient + lights + stars are painted on this canvas) */
-#sky { position: absolute; top: 0; left: 50%; width: 680px; height: var(--h); margin-left: -340px; pointer-events: none; }
+#sky { position: absolute; top: 0; left: 50%; width: 720px; height: var(--h); margin-left: -360px; pointer-events: none; }
 
 /* track position: a 2px hairline; near the bottom edge it grows into a scrubber (when the player allows seeking) */
 #seek { position: absolute; left: 0; right: 0; bottom: 0; height: 9px; display: none; }
@@ -546,12 +546,21 @@ body.skin-neon #island { box-shadow: 0 4px 18px rgba(0, 0, 0, .4), 0 0 14px rgba
 #island.tucked #edge { animation-play-state: paused; }
 .sw-neon { background: radial-gradient(circle, #050507 0 52%, transparent 54%), conic-gradient(#7a55f0, #22d3ee, #ff4fd8, #7a55f0); }
 
-/* ------------------------------------------------ 740px canvas + enlarged icon mode (default: large) */
-#goo { width: 740px; height: 106px; margin-left: -370px; }
-#fx { width: 740px; height: 120px; margin-left: -370px; }
+/* ------------------------------------------------ 780px canvas + enlarged icon mode (default: large) */
+#goo { width: 780px; height: 106px; margin-left: -390px; }
+#fx { width: 780px; height: 120px; margin-left: -390px; }
+#island { z-index: 2; }
+#stack { z-index: 6; }
+#side { z-index: 5; }
+body.snow #fx { z-index: 4; }
+body.snow #island { box-shadow: 0 4px 18px rgba(0, 0, 0, .42), inset 0 0 0 1px rgba(210, 232, 255, .14); }
+body.tucked #fx, body.tucked #goo { opacity: 0 !important; }
+.sw-snow { background: radial-gradient(circle at 68% 66%, rgba(255, 255, 255, .92) 0 1.4px, transparent 2px), radial-gradient(circle at 32% 52%, rgba(215, 238, 255, .85) 0 1.2px, transparent 1.8px), linear-gradient(180deg, #f2f8ff 0 24%, #b9dcff 24% 31%, #090d16 34% 100%); }
+.srow.tall .sws { gap: 7px; }
+.srow.tall .sws button { width: 22px; height: 22px; }
 #t-bar { display: inline-flex; align-items: center; gap: 3px; }
 [data-view="tools"] .ib { margin-left: 0; }
-[data-view="tools"] { gap: 6px; padding: 0 7px 0 14px; }
+[data-view="tools"] { gap: 5px; padding: 0 7px 0 12px; }
 #stack { width: 460px; margin-left: -230px; }
 
 body.icons-lg { --h: 42px; }
@@ -563,7 +572,7 @@ body.icons-lg .ib { width: 32px; height: 32px; }
 body.icons-lg .ib svg { width: 18px; height: 18px; }
 body.icons-lg .ib.small { width: 24px; height: 24px; }
 body.icons-lg .ib.small svg { width: 14px; height: 14px; }
-body.icons-lg #t-bar { gap: 4px; }
+body.icons-lg #t-bar { gap: 3px; }
 body.icons-lg #art { width: 28px; height: 28px; border-radius: 8px; }
 body.icons-lg #n-icon { width: 24px; height: 24px; }
 body.icons-lg #i-time, body.icons-lg #t-time { font-size: 14px; }
@@ -629,8 +638,11 @@ body.icons-lg .ib.branch .b-grid svg { width: 8.5px; height: 8.5px; }
 .tb-branch-head button:hover { background: rgba(255, 77, 94, .25); color: #ff8a96; }
 .tb-branch-head button svg { width: 11px; height: 11px; }
 .tb-acts { display: flex; gap: 6px; align-items: center; }
-.tb-ghost { position: fixed; z-index: 999; pointer-events: none; display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px 0 7px; border-radius: 14px; background: #fff; color: #000; font-size: 11.5px; font-weight: 600; box-shadow: 0 8px 24px rgba(0, 0, 0, .55); transform: translate(-50%, -50%) scale(1.05); }
-.tb-ghost svg { width: 14px; height: 14px; }
+.tb-ghost { position: fixed; z-index: 999; pointer-events: none; display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px 0 7px; border-radius: 13px; background: rgba(20, 20, 28, .82); color: #fff; font-size: 11px; font-weight: 600; box-shadow: 0 6px 18px rgba(0, 0, 0, .45), inset 0 0 0 1.5px rgba(196, 173, 255, .85); transform: translate(-50%, -50%); }
+.tb-ghost svg { width: 13px; height: 13px; }
+.pill-ghost { position: fixed; z-index: 999; pointer-events: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: rgba(16, 16, 24, .52); color: #fff; box-shadow: 0 4px 12px rgba(0, 0, 0, .4), inset 0 0 0 1.5px rgba(196, 173, 255, .85); transform: translate(-50%, -50%); }
+.pill-ghost svg { width: 14px; height: 14px; }
+.pill-ghost-tag { position: fixed; z-index: 999; pointer-events: none; padding: 2px 7px; border-radius: 9px; background: rgba(16, 14, 26, .88); color: #d8cbff; font-size: 10px; font-weight: 600; white-space: nowrap; box-shadow: 0 4px 12px rgba(0, 0, 0, .45), inset 0 0 0 1px rgba(196, 173, 255, .55); transform: translate(-50%, 15px); }
 
 /* ------------------------------------------------ Mini Command Bar rows */
 .row.cmd { padding: 0 8px 0 7px; gap: 8px; }
@@ -701,7 +713,6 @@ body.icons-lg .ib.branch .b-grid svg { width: 8.5px; height: 8.5px; }
 #t-bar .ib.drop-merge, #t-bar .ib.drop-into { background: rgba(148, 102, 255, .36); box-shadow: 0 0 0 2px #c4adff; transform: scale(1.14); color: #fff; }
 .branch-tile.drop-before { box-shadow: -3px 0 0 0 #a98bff; }
 .branch-tile.drop-after { box-shadow: 3px 0 0 0 #a98bff; }
-.tb-ghost .sub { font-size: 9.5px; font-weight: 600; color: #5b3df5; margin-left: 3px; padding: 1px 5px; border-radius: 7px; background: rgba(91, 61, 245, .14); }
 
 /* floating drop dock shown below the pill while dragging an icon off the bar */
 #pill-dock { position: fixed; top: 58px; left: 50%; transform: translateX(-50%) translateY(-8px) scale(.94); z-index: 900; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: center; max-width: 620px; padding: 6px 8px; border-radius: 20px; background: rgba(8, 8, 12, .94); box-shadow: 0 8px 26px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(255, 255, 255, .12); opacity: 0; pointer-events: none; transition: opacity .15s, transform .22s var(--spring); }

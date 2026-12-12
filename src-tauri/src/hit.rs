@@ -15,7 +15,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::sys;
 
-pub const WIN_W: f64 = 740.0;
+pub const WIN_W: f64 = 780.0;
 pub const WIN_H: f64 = 470.0;
 
 pub static INTERACTIVE: AtomicBool = AtomicBool::new(false);
