@@ -11,8 +11,8 @@ use crate::sys;
 
 static SETTINGS: Mutex<Option<Map<String, Value>>> = Mutex::new(None);
 const THEMES: [&str; 12] = ["black", "nebula", "crystal", "ember", "reactor", "venom", "aurora", "neon", "cloud", "water", "lava", "ice"];
-const BOOLS: [&str; 15] = ["autoUpdate", "musicReact", "netAlerts", "sensorDot", "smartCopy", "autoHide", "hideVideo", "copyPreview", "clipHistory", "deviceAlerts", "downloadAlerts", "shelf", "visuals", "noteHotkey", "vaultSymbols"];
-const CALENDARS: [&str; 4] = ["gregorian", "shamsi", "shamsi-fa", "both"];
+const BOOLS: [&str; 16] = ["autoUpdate", "musicReact", "netAlerts", "sensorDot", "smartCopy", "otpDetect", "autoHide", "hideVideo", "copyPreview", "clipHistory", "deviceAlerts", "downloadAlerts", "shelf", "visuals", "noteHotkey", "vaultSymbols"];
+const CALENDARS: [&str; 5] = ["gregorian", "shamsi", "shamsi-fa", "qamari", "both"];
 
 fn defaults() -> Map<String, Value> {
     json!({
@@ -20,11 +20,13 @@ fn defaults() -> Map<String, Value> {
         "copyPreview": true, "clipHistory": true, "deviceAlerts": true, "downloadAlerts": true, "shelf": true, "visuals": true,
         "notifSeconds": 4,          // how long a notification stays on the pill
         "face": "eyes",             // what the resting pill shows: "eyes" or "clock"
-        "noteHotkey": true,         // Ctrl+Alt+N opens the quick note from anywhere
+        "noteHotkey": true,         // Ctrl+Alt+N/T/Space/P/Q global shortcuts
         "vaultLength": 18, "vaultSymbols": true, "lastUser": "", "beamDir": "",
         "skin": "black",            // the resting pill: plain black or one of the animated skins
         "musicTheme": "sky",        // what plays behind the track: "sky" (colours of the cover) or a skin
-        "netAlerts": true, "sensorDot": true, "smartCopy": true, "musicReact": true, "autoUpdate": true,
+        "netAlerts": true, "sensorDot": true, "smartCopy": true, "otpDetect": true, "musicReact": true, "autoUpdate": true,
+        "iconSize": "large",        // "normal" | "large"
+        "toolbar": Value::Null,     // custom toolbar order, branches (groups) and hidden icons
     })
     .as_object()
     .cloned()
@@ -72,6 +74,42 @@ pub fn broadcast() {
     sys::emit("settings", payload());
 }
 
+fn valid_id(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 24 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+fn sanitize_toolbar(v: &Value) -> Option<Value> {
+    if v.is_null() {
+        return Some(Value::Null);
+    }
+    let obj = v.as_object()?;
+    let bar_in = obj.get("bar")?.as_array()?;
+    let hidden_in = obj.get("hidden").and_then(|x| x.as_array());
+    if bar_in.len() > 30 {
+        return None;
+    }
+    let mut bar = Vec::new();
+    for entry in bar_in {
+        if let Some(id) = entry.as_str() {
+            if valid_id(id) {
+                bar.push(Value::String(id.to_string()));
+            }
+        } else if let Some(g) = entry.as_object() {
+            let gid = g.get("id").and_then(|x| x.as_str()).filter(|s| valid_id(s))?;
+            let name = g.get("name").and_then(|x| x.as_str()).unwrap_or("Group").trim().chars().take(24).collect::<String>();
+            let items: Vec<Value> = g
+                .get("items")
+                .and_then(|x| x.as_array())
+                .map(|arr| arr.iter().filter_map(|x| x.as_str()).filter(|s| valid_id(s)).take(20).map(|s| Value::String(s.to_string())).collect())
+                .unwrap_or_default();
+            bar.push(json!({ "id": gid, "name": if name.is_empty() { "Group".to_string() } else { name }, "items": items }));
+        }
+    }
+    let hidden: Vec<Value> = hidden_in
+        .map(|arr| arr.iter().filter_map(|x| x.as_str()).filter(|s| valid_id(s)).take(30).map(|s| Value::String(s.to_string())).collect())
+        .unwrap_or_default();
+    Some(json!({ "bar": bar, "hidden": hidden }))
+}
+
 /// A change asked for by the page: only known keys with sane values are accepted.
 pub fn apply(key: &str, value: &Value) {
     match key {
@@ -88,6 +126,16 @@ pub fn apply(key: &str, value: &Value) {
         "face" => {
             if let Some(v) = value.as_str().filter(|v| ["eyes", "clock"].contains(v)) {
                 put(key, v.into());
+            }
+        }
+        "iconSize" => {
+            if let Some(v) = value.as_str().filter(|v| ["normal", "large"].contains(v)) {
+                put(key, v.into());
+            }
+        }
+        "toolbar" => {
+            if let Some(clean) = sanitize_toolbar(value) {
+                put(key, clean);
             }
         }
         "beamDir" => {

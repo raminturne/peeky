@@ -240,16 +240,26 @@ pub fn vault_save(site: &str, user: &str, pass: &str) -> u64 {
         if vault_changed(v) { id } else { 0 }
     })
 }
-/// Renames an entry and sets its username; the password stays as it is.
-pub fn vault_edit(id: u64, site: &str, user: &str) -> bool {
+/// Updates an entry's site, username, and (when provided & non-empty) its password.
+pub fn vault_edit(id: u64, site: &str, user: &str, pass: Option<&str>) -> bool {
     let (site, user) = (site.trim(), user.trim());
     if site.len() > 300 || user.len() > 300 {
         return false;
+    }
+    if let Some(p) = pass {
+        if p.len() > 1000 {
+            return false;
+        }
     }
     with_vault(|v| {
         let Some(e) = v.entries.iter_mut().find(|e| e.id == id) else { return false };
         e.site = if site.is_empty() { "Untitled".to_string() } else { site.to_string() };
         e.user = user.to_string();
+        if let Some(p) = pass {
+            if !p.is_empty() {
+                e.pass = p.to_string();
+            }
+        }
         vault_changed(v)
     })
 }

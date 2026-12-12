@@ -159,6 +159,48 @@ fn write_image(png: &[u8]) -> bool {
     }
 }
 
+pub fn write_image_png(png: &[u8]) -> bool {
+    write_image(png)
+}
+
+fn png_to_bgra(png: &[u8]) -> Option<(Vec<u8>, i32, i32)> {
+    let img = image::load_from_memory(png).ok()?.to_rgba8();
+    let (w, h) = img.dimensions();
+    if w == 0 || h == 0 || (w as u64) * (h as u64) > 40_000_000 {
+        return None;
+    }
+    let mut bgra = img.into_raw();
+    for p in bgra.chunks_exact_mut(4) {
+        p.swap(0, 2);
+        p[3] = 255;
+    }
+    Some((bgra, w as i32, h as i32))
+}
+
+/// Reads whatever image is currently on the Windows clipboard as top-down BGRA pixels.
+pub fn read_image_bgra() -> Option<(Vec<u8>, i32, i32)> {
+    let _c = Clipboard::open()?;
+    if !has(png_format()) && !has(CF_DIB) {
+        return None;
+    }
+    match read_image()? {
+        Body::Image { png, .. } => png_to_bgra(&png),
+        _ => None,
+    }
+}
+
+/// Returns a stored clipboard-history image as top-down BGRA pixels (for pinning or OCR).
+pub fn image_bgra_by_id(id: u64) -> Option<(Vec<u8>, i32, i32)> {
+    let png = {
+        let st = STATE.lock().unwrap();
+        st.clips.iter().find_map(|c| match &c.body {
+            Body::Image { png, .. } if c.id == id => Some(png.clone()),
+            _ => None,
+        })
+    }?;
+    png_to_bgra(&png)
+}
+
 // ---------------------------------------------------------------- reading what was copied
 fn fnv(data: &[u8]) -> u64 {
     let mut h = 0xcbf29ce484222325u64;

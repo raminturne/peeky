@@ -10,7 +10,10 @@ mod mon;
 mod net;
 mod ocr;
 mod notif;
+mod pin;
 mod poll;
+mod power;
+mod qr;
 mod settings;
 mod shelf;
 mod speedo;
@@ -195,8 +198,57 @@ fn action(name: String) {
         "screenshot" => sys::shell_open("ms-screenclip:", None),
         "dnd" => sys::shell_open("ms-settings:notifications", None),
         "ocr" => ocr::start(),
+        "pin" => pin::start(),
+        "qr" => qr::start(),
         _ => {}
     }
+}
+
+#[tauri::command]
+fn pin_clip() -> bool {
+    pin::pin_clipboard()
+}
+#[tauri::command]
+fn pin_clip_id(id: u64) -> bool {
+    let Some((bgra, w, h)) = clip::image_bgra_by_id(id) else { return false };
+    pin::spawn_pin(bgra, w, h, None);
+    true
+}
+#[tauri::command]
+fn ocr_clip_id(id: u64) -> bool {
+    let Some((bgra, w, h)) = clip::image_bgra_by_id(id) else { return false };
+    ocr::run_on_bgra(bgra, w, h);
+    true
+}
+#[tauri::command]
+fn qr_clip_id(id: u64) -> bool {
+    let Some((bgra, w, h)) = clip::image_bgra_by_id(id) else { return false };
+    std::thread::spawn(move || qr::scan_bgra(&bgra, w, h));
+    true
+}
+#[tauri::command]
+fn pins_close_all() -> usize {
+    pin::close_all()
+}
+#[tauri::command]
+fn pins_count() -> usize {
+    pin::count()
+}
+#[tauri::command]
+fn power_schedule(action: String, seconds: u64) -> Value {
+    power::schedule(&action, seconds)
+}
+#[tauri::command]
+fn power_cancel() -> Value {
+    power::cancel()
+}
+#[tauri::command]
+fn power_status() -> Value {
+    power::status()
+}
+#[tauri::command]
+fn power_now(action: String) -> bool {
+    power::now(&action)
 }
 
 /// Opens a copied link in the default browser. Web addresses only: nothing else is ever handed to the shell.
@@ -265,8 +317,8 @@ fn vault_save(site: String, user: String, pass: String) -> u64 {
     id
 }
 #[tauri::command]
-fn vault_edit(id: u64, site: String, user: String) -> bool {
-    let ok = store::vault_edit(id, &site, &user);
+fn vault_edit(id: u64, site: String, user: String, pass: Option<String>) -> bool {
+    let ok = store::vault_edit(id, &site, &user, pass.as_deref());
     if ok {
         remember_user(&user);
     }
@@ -409,6 +461,8 @@ fn main() {
             clips_get, clip_copy, clip_pin, clip_remove, clips_clear, copy_text,
             shelf_get, shelf_add, shelf_add_data, shelf_add_url, shelf_remove, shelf_clear, shelf_reveal, shelf_drag, open_download,
             settings_get, settings_set, action, open_url, ocr_done, speedo_cmd, update_check, update_install,
+            pin_clip, pin_clip_id, ocr_clip_id, qr_clip_id, pins_close_all, pins_count,
+            power_schedule, power_cancel, power_status, power_now,
             notes_get, note_save, note_pin, note_fired, note_remove,
             vault_list, vault_generate, vault_save, vault_edit, fg_context, set_mon, beam_start, beam_stop, beam_pick_dir, vault_copy, copy_secret, vault_reveal, vault_remove, debug_out
         ])
@@ -459,6 +513,7 @@ fn main() {
             hit::start_hotkey();
             update::start();
             mon::start();
+            power::start();
             // speedo::start();   // parked: Speedo has no control pipe yet, so there is nothing to talk to
             if let Some(d) = debug.clone() {
                 start_debug(win, d);

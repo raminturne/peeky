@@ -53,17 +53,27 @@ const ICONS = {
   drop: '<path fill="currentColor" d="M12 3.5c3.2 3.9 5.5 6.7 5.5 9.800a5.500 5.500 0 0 1-11 0c0-3.100 2.300-5.900 5.500-9.800z"/>',
   search: `<circle ${S} cx="10.5" cy="10.5" r="6"/><path ${S} d="M15 15l5 5"/>`,
   pulse: `<path ${S} d="M3 12.5h4l2.500-7 4 13 2.500-6H21"/>`,
-  link: `<path ${S} d="M10 14a4 4 0 0 0 5.700 0l3-3a4 4 0 0 0-5.700-5.700l-1 1M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1-1"/>`,
   phone: `<rect ${S} x="7" y="3" width="10" height="18" rx="2.5"/><path ${S} d="M11 17.5h2"/>`,
   edit: `<path ${S} d="M4.5 19.5h4l10-10-4-4-10 10zM13 7l4 4"/>`,
   gear: `<circle ${S} cx="12" cy="12" r="2.8"/><path ${S} d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4L18 18M18 6l-1.6 1.6M7.6 16.4L6 18"/>`,
+  cmd: `<path ${S} d="M5 7.5l4.5 4.5L5 16.5M12 16.5h7"/>`,
+  pinshot: `<rect ${S} x="3.5" y="5.5" width="13.5" height="11" rx="2"/><path ${S} d="M15 3.5l5.5 5.5M17.5 6l-4 4M15.5 12.5l3 3"/>`,
+  qr: `<rect ${S} x="4" y="4" width="6" height="6" rx="1"/><rect ${S} x="14" y="4" width="6" height="6" rx="1"/><rect ${S} x="4" y="14" width="6" height="6" rx="1"/><path ${S} d="M14 14h2.5v2.5H14zM18.5 14H20v2M14 19.5h2M18.5 18.5H20V20"/>`,
+  power: `<path ${S} d="M12 3.5v7.5M6.8 6.5a7.5 7.5 0 1 0 10.4 0"/>`,
+  branch: `<path ${S} d="M4 7.5a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/>`,
+  lock: `<rect ${S} x="5" y="11" width="14" height="9" rx="2.5"/><path ${S} d="M8 11V8a4 4 0 0 1 8 0v3"/>`,
+  moon: `<path ${S} d="M19.5 14.5A7.5 7.5 0 0 1 9.5 4.5a7.5 7.5 0 1 0 10 10z"/>`,
+  trash: `<path ${S} d="M4.5 7h15M9.5 7V5a1.5 1.5 0 0 1 1.5-1.5h2A1.5 1.5 0 0 1 14.5 5v2M7 7l1 12.5a1.5 1.5 0 0 0 1.5 1.5h5a1.5 1.5 0 0 0 1.5-1.5L17 7"/>`,
+  eyeoff: `<path ${S} d="M3 3l18 18M10.6 10.6a2.6 2.6 0 0 0 3.5 3.5M9.9 5.3A9.7 9.7 0 0 1 12 5c6 0 9.5 7 9.5 7a16 16 0 0 1-3.1 4M6.6 6.6A15.8 15.8 0 0 0 2.5 12s3.5 7 9.5 7a9.7 9.7 0 0 0 4.3-1"/>`,
+  chevL: `<path ${S} d="M15 6l-6 6 6 6"/>`,
+  chevR: `<path ${S} d="M9 6l6 6-6 6"/>`,
+  out: `<path ${S} d="M12 19V5M6.5 10.5L12 5l5.5 5.5"/>`,
 };
+const C = window.peekyCore;
 const svg = (name) => `<svg viewBox="0 0 24 24">${ICONS[name] || ''}</svg>`;
 const setIcon = (el, name) => { if (el.dataset.cur !== name) { el.innerHTML = svg(name); el.dataset.cur = name; } };
 $$('[data-icon]').forEach((el) => setIcon(el, el.dataset.icon));
-const badge = document.createElement('i'); badge.className = 'badge'; $('#t-inbox').appendChild(badge);
 const shelfBadge = document.createElement('i'); shelfBadge.className = 'badge quiet'; $('#t-shelf').appendChild(shelfBadge);
-const gearBadge = document.createElement('i'); gearBadge.className = 'badge dot'; gearBadge.title = 'An update is ready'; $('#t-gear').appendChild(gearBadge);
 
 // ------------------------------------------------------------ state
 const st = {
@@ -71,7 +81,7 @@ const st = {
   manual: null,                 // 'tools' | 'timer' chosen by the user while hovering
   notif: null, queue: [], notifEndsAt: 0,
   history: [], unseen: 0, stackOpen: false, openGroups: new Set(),       // mirrors the Windows notification center
-  stackKind: 'notifs',                             // what the stack under the pill lists: 'notifs' | 'files' | 'clips'
+  stackKind: 'notifs',                             // 'notifs' | 'files' | 'clips' | 'notes' | 'vault' | 'settings' | 'beam' | 'mon' | 'speedo' | 'tour' | 'power' | 'cmd' | 'branch:<id>'
   clips: [],                                       // clipboard history (previews; the full texts stay in the main process)
   dragOut: false,                                  // a shelf file is being dragged out right now
   hudUntil: 0,                                     // short status line (copied / charger / Bluetooth / files held)
@@ -85,23 +95,30 @@ const st = {
   menuMode: false,
   // settings
   autoHide: true, hideVideo: true, calendar: 'gregorian', deviceAlerts: true, shelfOn: true, visuals: true,
+  otpDetect: true, iconSize: 'large', toolbar: C.normalizeToolbar(null),
   // auto-hide: tuck above the screen edge while an app window sits underneath (always for fullscreen apps)
   covered: false, full: false, tucked: false, peekSince: 0, revealUntil: 0,
   heldHidden: false,                               // the files on the pill were put away with the three dots
   typing: false, holdUntil: 0,                     // a text field is open on the pill / something opened from outside stays put
   parked: false,                                   // a password step waits on the pill while the user works in another window
-  keys: false,                                     // a search box under the pill holds the keyboard
+  keys: false,                                     // a search/picker input under the pill holds the keyboard
   face: 'eyes', settings: {}, notes: [], vault: { items: [] }, ctx: {}, lastUser: '',
-  vaultQ: '', vaultSel: 0,                         // the search over saved passwords, and the row Enter would copy
+  vaultQ: '', vaultSel: 0, vaultEdit: null,        // password search, highlighted row, and active 3-field editor
   gen: { pass: '', len: 18, symbols: true },
   skin: 'black', musicTheme: 'sky',                // what the pill wears at rest / while music plays
   net: { online: true, vpn: '', proxy: false }, sensors: { mic: [], cam: [] },
   smartCopy: true, hudAct: null, muteClipUntil: 0, react: true,
+  power: { active: false, action: 'shutdown', leftMs: 0, endMs: 0, totalMs: 0, mins: 30, chosen: 'shutdown' },
+  pinsCount: 0,
+  cmdMode: false, cmdQ: '', cmdSel: 0, cmdList: [],
+  remOpen: false, remEdit: null, remCal: 'shamsi',
+  tbDragging: false,
+  ctxOpen: false, ctxView: null,
 };
 // the window takes the mouse only while the cursor is on the island (or a text field is open)
 let mouseSent = null;
 function syncMouse(force) {
-  const want = st.hover || (st.typing && !st.parked) || st.dragOut;
+  const want = st.hover || (st.typing && !st.parked) || st.dragOut || st.tbDragging;
   if (force || want !== mouseSent) { mouseSent = want; window.qazi.setInteractive(want); }
 }
 let mouseBeat = 0;
@@ -117,6 +134,8 @@ function pickView() {
   const now = Date.now();
   if (st.force) return st.force;
   if (st.typing) return 'input';
+  if (st.tbDragging) return 'tools';
+  if (st.ctxOpen && st.ctxView) return st.ctxView;
   if (dragging()) return 'drop';
   if (st.notif) return 'notif';
   if (now < st.volUntil) return 'vol';
@@ -135,7 +154,8 @@ function updateTuck() {
   const want = !st.force && (st.full || (st.autoHide && st.covered));
   // dwelling on the very top edge of the screen peeks the island back out
   if (want && st.tucked && st.peekSince && now - st.peekSince > 220) { st.revealUntil = now + 1400; st.peekSince = 0; }
-  const reveal = st.notif || now < st.volUntil || now < st.hudUntil || dragging() || st.dragOut || st.scrubbing || st.hover || st.typing || timer.running || (st.shelfOn && st.shelf.length && !st.full) || st.stackOpen || st.manual === 'gen' || now < st.revealUntil || now < st.holdUntil || (!st.tucked && now - st.leftAt < 900);   // a running timer stays on screen, fullscreen or not
+  const pwrShow = st.power.active && (!st.full || st.power.leftMs <= 60000);
+  const reveal = st.notif || now < st.volUntil || now < st.hudUntil || dragging() || st.dragOut || st.tbDragging || st.ctxOpen || st.scrubbing || st.hover || st.typing || timer.running || pwrShow || (st.shelfOn && st.shelf.length && !st.full) || st.stackOpen || st.manual === 'gen' || now < st.revealUntil || now < st.holdUntil || (!st.tucked && now - st.leftAt < 900);   // a running timer stays on screen, fullscreen or not
   const tucked = !!(want && !reveal);
   island.classList.toggle('full', st.full);
   if (tucked !== st.tucked) {
@@ -148,9 +168,10 @@ function updateTuck() {
 }
 function render() {
   // nothing closes while a file is on its way out, while typing, or right after it was opened from the tray / a shortcut
-  const now = Date.now(), away = !st.hover && !st.dragOut && !st.typing && now > st.holdUntil;
-  // the password list and a fresh password stay until the user closes them: they are used together with another window
-  if (st.stackOpen && st.stackKind !== 'vault' && st.stackKind !== 'beam' && away && now - st.leftAt > 650) setStack(false);
+  const now = Date.now(), away = !st.hover && !st.dragOut && !st.tbDragging && !st.ctxOpen && !st.typing && !st.keys && now > st.holdUntil;
+  if (st.ctxOpen && !st.hover && !st.tbDragging && now - st.leftAt > 1100) closeCtx();
+  const sticky = st.stackKind === 'vault' || st.stackKind === 'beam' || st.stackKind === 'cmd' || (st.stackKind === 'notes' && st.remOpen);
+  if (st.stackOpen && !sticky && away && now - st.leftAt > 650) setStack(false);
   if (away && !st.stackOpen && now - st.leftAt > 380 && st.manual !== 'gen') st.manual = null;
   const viz = st.media.playing && musicOn() && st.visuals;
   if (viz !== st.vizOn) { st.vizOn = viz; window.qazi.setViz(viz); }
@@ -167,7 +188,7 @@ function render() {
     views[v].classList.add('on');
     cur = v;
   }
-  const w = clamp(Math.ceil(views[cur].offsetWidth), 70, 600);
+  const w = clamp(Math.ceil(views[cur].offsetWidth), 70, 680);
   if (island.dataset.w !== String(w)) {
     island.dataset.w = w;
     island.style.width = w + 'px';
@@ -180,7 +201,7 @@ function render() {
 let renderedAt = 0;
 setInterval(() => {
   const now = Date.now();
-  const live = st.hover || st.stackOpen || st.typing || st.notif || st.manual || st.dragOut || st.scrubbing || st.peekSince || st.force
+  const live = st.hover || st.stackOpen || st.typing || st.notif || st.manual || st.dragOut || st.tbDragging || st.ctxOpen || st.scrubbing || st.peekSince || st.force || st.power.active
     || now < st.hudUntil + 400 || now < st.volUntil + 400 || now < st.revealUntil + 400 || now < st.holdUntil + 400
     || now - st.leftAt < 1500 || now - st.dragAt < 700 || now - st.enteredAt < 400;
   if (live || now - renderedAt >= 480) { renderedAt = now; render(); }
@@ -204,10 +225,28 @@ function hoverNow() {
     const s = stackEl.getBoundingClientRect();
     inside = x >= s.left - 4 && x <= s.right + 4 && y >= r.bottom && y <= s.bottom + 10;
   }
+  if (!inside && st.tbDragging) {
+    const d = $('#pill-dock');
+    if (d && d.classList.contains('on')) {
+      const dr = d.getBoundingClientRect();
+      inside = x >= dr.left - 8 && x <= dr.right + 8 && y >= r.bottom && y <= dr.bottom + 12;
+    }
+  }
+  if (!inside && st.ctxOpen) {
+    const m = $('#ctx-menu'), sb = $('#ctx-sub');
+    if (m && m.classList.contains('on')) {
+      const mr = m.getBoundingClientRect();
+      inside = x >= mr.left - 8 && x <= mr.right + 8 && y >= Math.min(r.bottom, mr.top - 8) && y <= mr.bottom + 8;
+    }
+    if (!inside && sb && sb.classList.contains('on')) {
+      const sr = sb.getBoundingClientRect();
+      inside = x >= sr.left - 10 && x <= sr.right + 10 && y >= sr.top - 8 && y <= sr.bottom + 8;
+    }
+  }
   if (!inside && sideN) { const s = side.getBoundingClientRect(); inside = x >= s.left - 8 && x <= s.right + 4 && y >= s.top - 6 && y <= s.bottom + 6; }
   if (inside === st.hover || st.dragOut) return false;       // mid-drag the window must not switch to click-through
   st.hover = inside;
-  island.classList.toggle('hover', inside && !st.stackOpen && !st.typing);
+  island.classList.toggle('hover', inside && !st.stackOpen && !st.typing && !st.ctxOpen);
   syncMouse();
   if (inside) st.enteredAt = Date.now(); else st.leftAt = Date.now();
   return true;
@@ -220,11 +259,11 @@ document.addEventListener('pointerdown', () => { lastDown = performance.now(); }
 window.qazi.onPress(({ x, y }) => {
   const at = performance.now();
   setTimeout(() => {
-    if (Math.abs(lastDown - at) < 700 || st.dragOut) return;
+    if (Math.abs(lastDown - at) < 700 || st.dragOut || st.tbDragging) return;
     const el = document.elementFromPoint(x, y);
     window.qazi.lostClick(`#${++lostClicks} at ${Math.round(x)},${Math.round(y)} on ${el ? el.tagName + '#' + el.id : 'nothing'} view=${cur}`);
-    const target = el && el.closest('button, .row, [data-view="notif"], [data-view="vol"], [data-view="hud"], .hf, #side, #t-date, input');
-    if (target) { if (target.tagName === 'INPUT') target.focus(); else target.click(); }
+    const target = el && el.closest('button, .ctx-item, .row, [data-view="notif"], [data-view="vol"], [data-view="hud"], .hf, #side, #t-date, #i-power, input, select');
+    if (target) { if (target.tagName === 'INPUT' || target.tagName === 'SELECT') target.focus(); else target.click(); }
   }, 260);
 });
 window.qazi.onRelease(() => { setTimeout(() => { if (st.scrubbing) endScrub(true); }, 120); });   // a scrub whose mouse-up went elsewhere
@@ -299,6 +338,24 @@ function paintIcon(el, n) {
   if (n.icon) { el.style.backgroundImage = `url(data:image/png;base64,${n.icon})`; el.textContent = ''; }
   else { el.style.backgroundImage = ''; el.textContent = (n.app || n.title || '•').trim().charAt(0).toUpperCase(); }
 }
+function runNotifAction(n) {
+  if (!n) return;
+  if (n.action === 'dnd') window.qazi.action('dnd');
+  else if (n.action === 'download') window.qazi.openDownload(n.path);
+  else if (n.action === 'update') window.qazi.updateInstall();
+  else if (n.action === 'whatsnew') window.qazi.openUrl('https://github.com/raminturne/peeky/releases/tag/v' + n.version);
+  else if (n.action === 'note') { st.holdUntil = Date.now() + 5000; setStack(true, 'notes'); }
+  else if (n.action === 'tour') { st.holdUntil = Date.now() + 9000; st.revealUntil = Date.now() + 9000; setStack(true, 'tour'); }
+  else if (n.action === 'power-cancel') { window.qazi.powerCancel(); flash('Shutdown cancelled'); }
+  else if (n.aumid) { window.qazi.activate(n.id, n.aumid); dropHistory(n.id); }
+}
+function copyOtpCode(code) {
+  if (!code) return;
+  st.muteClipUntil = Date.now() + 1500;
+  window.qazi.copy(code);
+  flash('Code ' + code + ' copied', '#34d399');
+  emote('happy', 1000);
+}
 // While the pill is being used (its menu, a list under it, a text field), a notification must not take the pill
 // away from under the cursor: it shows as a small chip beside the pill instead. Click the chip to open it.
 const side = $('#side');
@@ -307,13 +364,13 @@ const inUse = () => !st.tucked && (st.stackOpen || st.typing || !!st.manual || (
 function placeSide() {
   const w = island.clientWidth;
   side.style.left = `calc(50% + ${w / 2 + 8}px)`;
-  side.style.maxWidth = Math.max(30, 350 - w / 2 - 14) + 'px';
+  side.style.maxWidth = Math.max(30, 370 - w / 2 - 14) + 'px';
 }
 function sideShow(n) {
   sideN = n;
   paintIcon(side.firstElementChild, n);
-  side.lastElementChild.textContent = n.title || n.body || n.app || '';
-  side.title = [n.app, n.title, n.body].filter(Boolean).join(' — ');
+  side.lastElementChild.textContent = n.otp ? (n.otp + ' · ' + (n.title || n.app || 'Copy code')) : (n.title || n.body || n.app || '');
+  side.title = n.otp ? 'Click to copy code ' + n.otp : [n.app, n.title, n.body].filter(Boolean).join(' — ');
   placeSide(); side.classList.add('on');
   clearTimeout(sideT); sideT = setTimeout(sideHide, n.long ? 8000 : st.notifMs || 4000);
 }
@@ -323,16 +380,18 @@ function sideHide() {
 }
 side.addEventListener('click', () => {
   const n = sideN;
-  if (n) {
-    if (n.action === 'dnd') window.qazi.action('dnd');
-    else if (n.action === 'download') window.qazi.openDownload(n.path);
-    else if (n.action === 'update') window.qazi.updateInstall();
-    else if (n.action === 'whatsnew') window.qazi.openUrl('https://github.com/raminturne/peeky/releases/tag/v' + n.version);
-    else if (n.action === 'note') { st.holdUntil = Date.now() + 5000; setStack(true, 'notes'); }
-    else if (n.action === 'tour') { st.holdUntil = Date.now() + 9000; st.revealUntil = Date.now() + 9000; setStack(true, 'tour'); }
-    else if (n.aumid) { window.qazi.activate(n.id, n.aumid); dropHistory(n.id); }
-  }
+  if (n && n.otp) copyOtpCode(n.otp);
+  else runNotifAction(n);
   sideHide();
+});
+const nOtp = $('#n-otp');
+nOtp.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const n = st.notif;
+  if (n && n.otp) {
+    copyOtpCode(n.otp);
+    endNotif();
+  }
 });
 function nextNotif() {
   const n = st.queue.shift();
@@ -345,6 +404,13 @@ function nextNotif() {
   stopMarquee(box);
   box.firstElementChild.textContent = body;
   box.classList.toggle('empty', !body);
+  if (n.otp) {
+    nOtp.innerHTML = svg('copy') + '<span>' + n.otp + '</span>';
+    nOtp.title = 'Click to copy code ' + n.otp;
+    nOtp.classList.remove('hidden');
+  } else {
+    nOtp.classList.add('hidden');
+  }
   st.notif = n;
   bump(); render();
   startMarquee(box, true);                 // long text travels while it is up, but never keeps the notification up
@@ -366,24 +432,681 @@ setInterval(() => {
 }, 120);
 // click = what a click on the real Windows notification does (open that chat / page), then dismiss
 views.notif.addEventListener('click', () => {
-  const n = st.notif;
-  if (n) {
-    if (n.action === 'dnd') window.qazi.action('dnd');
-    else if (n.action === 'download') window.qazi.openDownload(n.path);
-    else if (n.action === 'update') window.qazi.updateInstall();
-    else if (n.action === 'whatsnew') window.qazi.openUrl('https://github.com/raminturne/peeky/releases/tag/v' + n.version);
-    else if (n.action === 'note') { st.holdUntil = Date.now() + 5000; setStack(true, 'notes'); }
-    else if (n.action === 'tour') { st.holdUntil = Date.now() + 9000; st.revealUntil = Date.now() + 9000; setStack(true, 'tour'); }
-    else if (n.aumid) { window.qazi.activate(n.id, n.aumid); dropHistory(n.id); }
-  }
+  runNotifAction(st.notif);
   endNotif();
 });
 
-// ------------------------------------------------------------ notification stack
-function updateBadge() {       // the count lives on the bell inside the menu only — nothing is added next to the clock
-  badge.textContent = st.unseen > 9 ? '9+' : st.unseen;
-  badge.classList.toggle('on', st.unseen > 0);
+// ------------------------------------------------------------ dynamic customizable toolbar (branches + badges)
+const tBar = $('#t-bar');
+function stackKindToTool(k) {
+  if (k === 'notifs') return 'inbox';
+  if (k === 'files') return 'shelf';
+  return k;
 }
+function toolHasDot(id) {
+  if (id === 'inbox' && st.unseen > 0) return { kind: 'num', text: st.unseen > 9 ? '9+' : String(st.unseen) };
+  if (id === 'beam' && typeof beam !== 'undefined' && beam.peer) return { kind: 'dot', cls: 'dot' };
+  if (id === 'settings' && st.update) return { kind: 'dot', cls: 'dot' };
+  if (id === 'power' && st.power.active) return { kind: 'dot', cls: 'dot red' };
+  return null;
+}
+function syncToolStates() {
+  const activeTool = st.stackOpen ? stackKindToTool(st.stackKind) : '';
+  const activeBranch = st.stackOpen && st.stackKind.startsWith('branch:') ? st.stackKind.slice(7) : '';
+  $('#t-shelf').classList.toggle('active', st.stackOpen && st.stackKind === 'files');
+  $('#t-speedo').classList.toggle('active', st.stackOpen && st.stackKind === 'speedo');
+  for (const b of $$('#t-bar .ib')) {
+    const act = b.dataset.act, br = b.dataset.branch;
+    if (act) {
+      b.classList.toggle('active', activeTool === act);
+      b.classList.toggle('pwr-live', act === 'power' && st.power.active);
+      const old = b.querySelector('.badge'); if (old) old.remove();
+      const d = toolHasDot(act);
+      if (d) {
+        const i = document.createElement('i');
+        i.className = 'badge on' + (d.cls ? ' ' + d.cls : '');
+        if (d.text) i.textContent = d.text;
+        b.appendChild(i);
+      }
+    } else if (br) {
+      const g = st.toolbar.bar.find((x) => typeof x === 'object' && x.id === br);
+      const childActive = g && g.items.includes(activeTool);
+      b.classList.toggle('active', activeBranch === br || !!childActive);
+      const old = b.querySelector('.badge'); if (old) old.remove();
+      if (g) {
+        let dot = null;
+        for (const id of g.items) { const d = toolHasDot(id); if (d) { dot = d; break; } }
+        if (dot) {
+          const i = document.createElement('i');
+          i.className = 'badge on' + (dot.cls ? ' ' + dot.cls : '');
+          if (dot.text) i.textContent = dot.text;
+          b.appendChild(i);
+        }
+      }
+    }
+  }
+}
+function updateBadge() {
+  syncToolStates();
+}
+let pillSuppressClickUntil = 0;
+const pillDock = $('#pill-dock');
+
+function showPillDock(kind, id, fromBranchId) {
+  pillDock.textContent = '';
+  const mkSlot = (action, icon, label, cls) => {
+    const s = document.createElement('div');
+    s.className = 'dock-slot' + (cls ? ' ' + cls : '');
+    s.dataset.dock = action;
+    s.innerHTML = svg(icon) + '<span>' + label + '</span>';
+    pillDock.appendChild(s);
+  };
+  if (kind === 'tool') {
+    if (fromBranchId) mkSlot('to-bar', 'out', 'Main bar', 'bar-slot');
+    mkSlot('new-branch', 'plus', 'New branch');
+    for (const entry of st.toolbar.bar) {
+      if (typeof entry === 'object' && entry.id !== fromBranchId) {
+        mkSlot('group:' + entry.id, 'branch', entry.name);
+      }
+    }
+    mkSlot('hide', 'eyeoff', 'Hide', 'hide-slot');
+  } else if (kind === 'branch') {
+    mkSlot('ungroup:' + id, 'out', 'Ungroup to bar', 'bar-slot');
+  }
+  if (fromBranchId) {
+    const bc = $('.branch-card');
+    pillDock.style.top = bc ? Math.min(window.innerHeight - 48, Math.round(bc.getBoundingClientRect().bottom + 8)) + 'px' : '';
+  } else {
+    pillDock.style.top = '';
+  }
+  pillDock.classList.add('on');
+}
+function hidePillDock() {
+  pillDock.classList.remove('on');
+  pillDock.style.top = '';
+  pillDock.textContent = '';
+}
+
+function startPillDrag(e, kind, id, icon, label, el, fromBranchId) {
+  if (e.button !== 0) return;
+  closeCtx();
+  const sx = e.clientX, sy = e.clientY, pid = e.pointerId;
+  let active = false, ghost = null, ghostSub = null, target = null;
+  let barBtns = [];
+
+  const clearMarks = () => {
+    $$('#t-bar .ib.drop-before, #t-bar .ib.drop-after, #t-bar .ib.drop-merge, #t-bar .ib.drop-into').forEach((b) =>
+      b.classList.remove('drop-before', 'drop-after', 'drop-merge', 'drop-into')
+    );
+    $$('.branch-tile.drop-before, .branch-tile.drop-after').forEach((t) => t.classList.remove('drop-before', 'drop-after'));
+    $$('#pill-dock .dock-slot.over').forEach((s) => s.classList.remove('over'));
+  };
+
+  const computeTarget = (cx, cy) => {
+    const els = document.elementsFromPoint(cx, cy);
+    // 1. Floating dock slot (New branch / existing branch / Hide / Main bar / Ungroup)
+    const slot = els.find((x) => x.classList && x.classList.contains('dock-slot'));
+    if (slot) {
+      const a = slot.dataset.dock;
+      return { type: 'dock', action: a, el: slot, hint: slot.textContent };
+    }
+    // 2. Open branch popover (when dragging a tool inside/into an open branch)
+    if (kind === 'tool' && st.stackOpen && st.stackKind.startsWith('branch:')) {
+      const bCard = els.find((x) => x.classList && x.classList.contains('branch-card'));
+      if (bCard) {
+        const gid = st.stackKind.slice(7);
+        const tiles = [...bCard.querySelectorAll('.branch-tile')];
+        let index = tiles.length, markEl = null, markCls = '';
+        for (let i = 0; i < tiles.length; i++) {
+          const r = tiles[i].getBoundingClientRect();
+          if (cy < r.top - 2) { index = i; markEl = tiles[i]; markCls = 'drop-before'; break; }
+          if (cy >= r.top - 2 && cy <= r.bottom + 2) {
+            if (cx < r.left + r.width / 2) { index = i; markEl = tiles[i]; markCls = 'drop-before'; break; }
+            else { index = i + 1; markEl = tiles[i]; markCls = 'drop-after'; }
+          }
+        }
+        return { type: 'branch-list', gid, index, markEl, markCls, hint: fromBranchId === gid ? 'Reorder' : 'Add to branch' };
+      }
+    }
+    // 3. Direct top pill bar (#t-bar): reorder, merge onto another tool into a new branch, or drop into a branch
+    const ir = island.getBoundingClientRect();
+    if (cy >= ir.top - 16 && cy <= ir.bottom + 14 && barBtns.length) {
+      for (let i = 0; i < barBtns.length; i++) {
+        const b = barBtns[i], r = b.getBoundingClientRect();
+        if (cx >= r.left - 4 && cx <= r.right + 4) {
+          const isSelf = (kind === 'tool' && b.dataset.act === id) || (kind === 'branch' && b.dataset.branch === id);
+          const relX = (cx - r.left) / Math.max(1, r.width);
+          if (!isSelf && kind === 'tool' && b.dataset.branch && relX >= 0.16 && relX <= 0.84) {
+            const g = st.toolbar.bar.find((x) => typeof x === 'object' && x.id === b.dataset.branch);
+            return { type: 'into-branch', gid: b.dataset.branch, el: b, hint: '→ ' + (g ? g.name : 'Branch') };
+          }
+          if (!isSelf && kind === 'tool' && b.dataset.act && relX >= 0.25 && relX <= 0.75) {
+            return { type: 'merge', targetId: b.dataset.act, el: b, hint: '+ New branch' };
+          }
+          const before = relX < 0.5;
+          return { type: 'bar-pos', index: before ? i : i + 1, el: b, cls: before ? 'drop-before' : 'drop-after', hint: 'Reorder' };
+        }
+      }
+      const firstR = barBtns[0].getBoundingClientRect();
+      const lastR = barBtns[barBtns.length - 1].getBoundingClientRect();
+      if (cx < firstR.left) return { type: 'bar-pos', index: 0, el: barBtns[0], cls: 'drop-before', hint: 'Move first' };
+      if (cx > lastR.right) return { type: 'bar-pos', index: barBtns.length, el: barBtns[barBtns.length - 1], cls: 'drop-after', hint: 'Move last' };
+    }
+    return null;
+  };
+
+  const onMove = (ev) => {
+    if (!active) {
+      if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 6) return;
+      active = true; st.tbDragging = true; syncMouse();
+      try { el.setPointerCapture(pid); } catch { /* ignore */ }
+      el.classList.add('bar-dragging');
+      barBtns = [...$$('#t-bar .ib')];
+      if (!fromBranchId && st.stackOpen) setStack(false);
+      showPillDock(kind, id, fromBranchId);
+      ghost = document.createElement('div'); ghost.className = 'tb-ghost';
+      ghost.innerHTML = svg(icon) + '<span>' + label + '</span>';
+      ghostSub = document.createElement('span'); ghostSub.className = 'sub'; ghostSub.style.display = 'none';
+      ghost.appendChild(ghostSub);
+      document.body.appendChild(ghost);
+    }
+    ghost.style.left = ev.clientX + 'px';
+    ghost.style.top = ev.clientY + 'px';
+    clearMarks();
+    target = computeTarget(ev.clientX, ev.clientY);
+    if (target) {
+      if (target.type === 'dock') target.el.classList.add('over');
+      else if (target.type === 'into-branch') target.el.classList.add('drop-into');
+      else if (target.type === 'merge') target.el.classList.add('drop-merge');
+      else if (target.type === 'bar-pos') target.el.classList.add(target.cls);
+      else if (target.type === 'branch-list' && target.markEl) target.markEl.classList.add(target.markCls);
+      if (target.hint) { ghostSub.textContent = target.hint; ghostSub.style.display = ''; }
+      else ghostSub.style.display = 'none';
+    } else {
+      ghostSub.style.display = 'none';
+    }
+  };
+
+  const onUp = () => {
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onUp);
+    window.removeEventListener('pointercancel', onUp);
+    try { el.releasePointerCapture(pid); } catch { /* ignore */ }
+    clearMarks();
+    if (ghost) ghost.remove();
+    el.classList.remove('bar-dragging');
+    hidePillDock();
+    if (!active) return;
+    pillSuppressClickUntil = Date.now() + 260;
+    st.tbDragging = false;
+    st.holdUntil = Date.now() + 900;
+    if (target) {
+      if (target.type === 'bar-pos') {
+        saveToolbar(C.moveToolbarItem(st.toolbar, { kind, id }, { zone: 'bar', index: target.index }));
+      } else if (target.type === 'into-branch') {
+        saveToolbar(C.moveToolbarItem(st.toolbar, { kind: 'tool', id }, { zone: 'group:' + target.gid, index: 999 }));
+        flash('Moved to branch');
+      } else if (target.type === 'merge') {
+        saveToolbar(C.mergeToolsIntoBranch(st.toolbar, id, target.targetId));
+        flash('New branch created', '#a98bff');
+      } else if (target.type === 'branch-list') {
+        saveToolbar(C.moveToolbarItem(st.toolbar, { kind: 'tool', id }, { zone: 'group:' + target.gid, index: target.index }));
+        if (st.stackOpen && st.stackKind === 'branch:' + target.gid) renderStack();
+      } else if (target.type === 'dock') {
+        const a = target.action;
+        if (a === 'hide') {
+          saveToolbar(C.moveToolbarItem(st.toolbar, { kind: 'tool', id }, { zone: 'hidden', index: st.toolbar.hidden.length }));
+          flash(label + ' hidden · right-click to restore');
+        } else if (a === 'to-bar') {
+          saveToolbar(C.moveToolbarItem(st.toolbar, { kind: 'tool', id }, { zone: 'bar', index: st.toolbar.bar.length }));
+          if (st.stackOpen && st.stackKind.startsWith('branch:')) renderStack();
+          flash(label + ' moved to bar');
+        } else if (a === 'new-branch') {
+          saveToolbar(C.createBranchWithTool(st.toolbar, id));
+          flash('New branch created', '#a98bff');
+        } else if (a.startsWith('group:')) {
+          saveToolbar(C.moveToolbarItem(st.toolbar, { kind: 'tool', id }, { zone: a, index: 999 }));
+          if (st.stackOpen && st.stackKind.startsWith('branch:')) renderStack();
+          flash('Moved to branch');
+        } else if (a.startsWith('ungroup:')) {
+          saveToolbar(C.deleteBranch(st.toolbar, a.slice(8)));
+          flash('Branch ungrouped');
+        }
+      }
+    }
+    syncMouse(); render();
+  };
+
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onUp);
+  window.addEventListener('pointercancel', onUp);
+}
+
+async function renameBranchPrompt(gid) {
+  const g = st.toolbar.bar.find((x) => typeof x === 'object' && x.id === gid);
+  if (!g) return;
+  const name = await ask({ icon: 'branch', placeholder: 'Branch name…', value: g.name, hint: '↵' });
+  if (name === null || !name.trim()) return;
+  saveToolbar(C.renameBranch(st.toolbar, gid, name));
+  if (st.stackOpen && st.stackKind === 'branch:' + gid) renderStack();
+  flash('Renamed to ' + name.trim());
+}
+
+function renderToolbar() {
+  if (!tBar) return;
+  tBar.textContent = '';
+  for (const entry of st.toolbar.bar) {
+    if (typeof entry === 'string') {
+      const t = C.TOOL_MAP[entry]; if (!t) continue;
+      const b = document.createElement('button');
+      b.className = 'ib'; b.dataset.act = t.id; b.title = t.title + ' · Drag to move/group · Right-click for menu';
+      b.innerHTML = svg(t.icon);
+      b.addEventListener('pointerdown', (e) => startPillDrag(e, 'tool', t.id, t.icon, t.label, b, null));
+      b.addEventListener('click', () => { if (Date.now() < pillSuppressClickUntil) return; runTool(t.id); });
+      tBar.appendChild(b);
+    } else if (entry && typeof entry === 'object') {
+      const b = document.createElement('button');
+      b.className = 'ib branch'; b.dataset.branch = entry.id;
+      const names = entry.items.map((id) => C.TOOL_MAP[id] && C.TOOL_MAP[id].label).filter(Boolean).join(', ');
+      b.title = entry.name + (names ? ' — ' + names : ' (empty branch)') + ' · Drag to reorder · Right-click for menu';
+      if (entry.items.length) {
+        const g = document.createElement('span'); g.className = 'b-grid';
+        for (const id of entry.items.slice(0, 4)) {
+          const t = C.TOOL_MAP[id]; if (t) g.innerHTML += svg(t.icon);
+        }
+        b.appendChild(g);
+      } else {
+        b.innerHTML = svg('branch');
+      }
+      b.addEventListener('pointerdown', (e) => startPillDrag(e, 'branch', entry.id, 'branch', entry.name, b, null));
+      b.addEventListener('click', () => {
+        if (Date.now() < pillSuppressClickUntil) return;
+        const k = 'branch:' + entry.id;
+        setStack(!(st.stackOpen && st.stackKind === k), k);
+      });
+      tBar.appendChild(b);
+    }
+  }
+  syncToolStates();
+  render();
+}
+function renderBranch(gid) {
+  $('#stack-clear').classList.add('hidden');
+  const g = st.toolbar.bar.find((x) => typeof x === 'object' && x.id === gid);
+  if (!g) { setStack(false); return; }
+  const card = document.createElement('div'); card.className = 'branch-card'; card.dataset.branch = gid;
+  const head = document.createElement('div'); head.className = 'branch-head';
+  const b = document.createElement('b'); b.textContent = g.name;
+  const acts = document.createElement('div'); acts.className = 'tb-acts';
+  const ren = document.createElement('button'); ren.className = 'go'; ren.textContent = 'Rename';
+  ren.addEventListener('click', () => renameBranchPrompt(gid));
+  const edit = document.createElement('button'); edit.className = 'go'; edit.textContent = 'Customize';
+  edit.addEventListener('click', () => { setTab = 'toolbar'; setStack(true, 'settings'); });
+  acts.append(ren, edit);
+  head.append(b, acts);
+  const grid = document.createElement('div'); grid.className = 'branch-items';
+  if (!g.items.length) {
+    const empty = document.createElement('span'); empty.className = 'dim'; empty.textContent = 'Drag icons from the top bar onto this branch';
+    grid.appendChild(empty);
+  }
+  for (const id of g.items) {
+    const t = C.TOOL_MAP[id]; if (!t) continue;
+    const tile = document.createElement('button'); tile.className = 'branch-tile'; tile.dataset.tool = id; tile.dataset.branch = gid;
+    tile.title = t.title + ' · Drag to move out/reorder · Right-click for menu';
+    tile.innerHTML = svg(t.icon) + '<span>' + t.label + '</span>';
+    const d = toolHasDot(id);
+    if (d) {
+      const i = document.createElement('i'); i.className = 'badge on' + (d.cls ? ' ' + d.cls : '');
+      if (d.text) i.textContent = d.text;
+      tile.appendChild(i);
+    }
+    tile.addEventListener('pointerdown', (e) => startPillDrag(e, 'tool', id, t.icon, t.label, tile, gid));
+    tile.addEventListener('click', () => { if (Date.now() < pillSuppressClickUntil) return; runTool(id); });
+    grid.appendChild(tile);
+  }
+  card.append(head, grid);
+  stackList.appendChild(card);
+}
+
+// ------------------------------------------------------------ universal right-click context menu
+const ctxMenu = $('#ctx-menu'), ctxSub = $('#ctx-sub');
+function closeCtxSub() {
+  ctxSub.classList.remove('on');
+  ctxSub.textContent = '';
+  $$('#ctx-menu .ctx-item.open').forEach((el) => el.classList.remove('open'));
+}
+function closeCtx() {
+  if (!st.ctxOpen) return;
+  st.ctxOpen = false; st.ctxView = null;
+  ctxMenu.classList.remove('on'); ctxMenu.textContent = '';
+  closeCtxSub();
+  render();
+}
+function fillCtxList(container, items, isSub) {
+  container.textContent = '';
+  for (const it of items) {
+    if (it === 'sep') {
+      const sep = document.createElement('div'); sep.className = 'ctx-sep';
+      container.appendChild(sep); continue;
+    }
+    if (it.header) {
+      const h = document.createElement('div'); h.className = 'ctx-hdr'; h.textContent = it.header;
+      container.appendChild(h); continue;
+    }
+    const b = document.createElement('button');
+    b.className = 'ctx-item' + (it.tone ? ' ' + it.tone : '') + (it.disabled ? ' dis' : '');
+    b.innerHTML = (it.icon ? svg(it.icon) : '') + '<span class="ctx-lbl"></span>' + (it.sub ? '<span class="ctx-k">▸</span>' : it.key ? '<span class="ctx-k"></span>' : '');
+    b.querySelector('.ctx-lbl').textContent = it.label;
+    if (it.key && !it.sub) b.querySelector('.ctx-k').textContent = it.key;
+    if (it.sub && !isSub) {
+      const openSub = () => {
+        $$('#ctx-menu .ctx-item.open').forEach((el) => el.classList.remove('open'));
+        b.classList.add('open');
+        fillCtxList(ctxSub, it.sub, true);
+        ctxSub.classList.add('on');
+        const br = b.getBoundingClientRect(), mr = ctxMenu.getBoundingClientRect();
+        const sw = ctxSub.offsetWidth || 190, sh = ctxSub.offsetHeight || 160;
+        let sx = mr.right + 4;
+        if (sx + sw > window.innerWidth - 8) sx = Math.max(8, mr.left - sw - 4);
+        const sy = clamp(br.top - 5, 8, Math.max(8, window.innerHeight - sh - 8));
+        ctxSub.style.left = sx + 'px'; ctxSub.style.top = sy + 'px';
+      };
+      b.addEventListener('mouseenter', openSub);
+      b.addEventListener('click', (e) => { e.stopPropagation(); openSub(); });
+    } else {
+      if (!isSub) b.addEventListener('mouseenter', closeCtxSub);
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        closeCtx();
+        if (it.run) try { it.run(); } catch { /* ignore */ }
+      });
+    }
+    container.appendChild(b);
+  }
+}
+function openCtx(x, y, items, keepView) {
+  if (!items || !items.length) return;
+  closeCtxSub();
+  fillCtxList(ctxMenu, items, false);
+  ctxMenu.classList.add('on');
+  const mw = ctxMenu.offsetWidth || 200, mh = ctxMenu.offsetHeight || 200;
+  const cx = clamp(x, 8, Math.max(8, window.innerWidth - mw - 8));
+  const cy = clamp(y, 8, Math.max(8, window.innerHeight - mh - 8));
+  ctxMenu.style.left = cx + 'px';
+  ctxMenu.style.top = cy + 'px';
+  st.ctxOpen = true;
+  st.ctxView = keepView || null;
+  st.holdUntil = Date.now() + 900;
+  st.hover = true;
+  syncMouse(); render();
+}
+function hiddenSubItems() {
+  if (!st.toolbar.hidden.length) return null;
+  return [
+    ...st.toolbar.hidden.map((id) => {
+      const t = C.TOOL_MAP[id];
+      return t ? { icon: t.icon, label: 'Restore ' + t.label, run: () => { saveToolbar(C.moveToolbarItem(st.toolbar, { kind: 'tool', id }, { zone: 'bar', index: st.toolbar.bar.length })); flash(t.label + ' restored'); } } : null;
+    }).filter(Boolean),
+    'sep',
+    { icon: 'reset', label: 'Restore all hidden', run: () => {
+      let next = C.cloneToolbar(st.toolbar);
+      for (const id of st.toolbar.hidden.slice()) next = C.moveToolbarItem(next, { kind: 'tool', id }, { zone: 'bar', index: next.bar.length });
+      saveToolbar(next); flash('All icons restored');
+    } },
+  ];
+}
+function toolbarPrefsItems() {
+  const hid = hiddenSubItems();
+  const out = [];
+  if (hid) out.push({ icon: 'eye', label: `Hidden icons (${st.toolbar.hidden.length})`, sub: hid });
+  out.push(
+    { icon: 'drop', label: st.iconSize === 'large' ? 'Icon size: Large → Normal' : 'Icon size: Normal → Large', run: () => window.qazi.setSetting('iconSize', st.iconSize === 'large' ? 'normal' : 'large') },
+    { icon: 'branch', label: 'Customize Toolbar…', run: () => { setTab = 'toolbar'; st.holdUntil = Date.now() + 5000; setStack(true, 'settings'); } },
+    { icon: 'reset', label: 'Reset Toolbar', run: () => { saveToolbar(C.cloneToolbar(C.DEFAULT_TOOLBAR)); flash('Toolbar reset'); } }
+  );
+  return out;
+}
+function calendarSubItems() {
+  const defs = [['gregorian', 'Gregorian'], ['shamsi', 'Shamsi (EN)'], ['shamsi-fa', 'شمسی (فارسی)'], ['qamari', 'قمری (هجری)'], ['both', 'Both (Greg · Shamsi)']];
+  return defs.map(([id, label]) => ({
+    icon: st.calendar === id ? 'check' : 'cal',
+    label,
+    tone: st.calendar === id ? 'accent' : '',
+    run: () => { st.calendar = id; window.qazi.setCalendar(id); tick(); render(); },
+  }));
+}
+function buildContextMenu(target) {
+  // 1. Text inputs: Cut / Copy / Paste / Select all
+  const inp = target.closest('input, textarea');
+  if (inp) {
+    const hasSel = inp.selectionStart !== inp.selectionEnd;
+    return {
+      keepView: cur === 'input' ? 'input' : null,
+      items: [
+        { icon: 'copy', label: 'Copy', disabled: !hasSel, run: () => { const s = inp.value.slice(inp.selectionStart, inp.selectionEnd); if (s) window.qazi.copy(s); } },
+        { icon: 'edit', label: 'Cut', disabled: !hasSel, run: () => { const a = inp.selectionStart, b = inp.selectionEnd; const s = inp.value.slice(a, b); if (s) { window.qazi.copy(s); inp.setRangeText('', a, b, 'end'); inp.dispatchEvent(new Event('input', { bubbles: true })); } } },
+        { icon: 'clipboard', label: 'Paste', run: async () => { try { const t = await navigator.clipboard.readText(); if (t) { inp.setRangeText(t, inp.selectionStart, inp.selectionEnd, 'end'); inp.dispatchEvent(new Event('input', { bubbles: true })); } } catch { document.execCommand('paste'); } } },
+        { icon: 'check', label: 'Select All', run: () => { inp.focus(); inp.select(); } },
+      ],
+    };
+  }
+  // 2. Top pill toolbar icon
+  const tbBtn = target.closest('#t-bar .ib[data-act]');
+  if (tbBtn) {
+    const id = tbBtn.dataset.act, t = C.TOOL_MAP[id];
+    if (!t) return null;
+    const idx = st.toolbar.bar.indexOf(id);
+    const branches = st.toolbar.bar.filter((x) => typeof x === 'object');
+    const branchSub = [
+      ...branches.map((g) => ({ icon: 'branch', label: g.name, run: () => { saveToolbar(C.moveToolbarItem(st.toolbar, { kind: 'tool', id }, { zone: 'group:' + g.id, index: 999 })); flash('Moved to ' + g.name); } })),
+      ...(branches.length ? ['sep'] : []),
+      { icon: 'plus', label: '+ New Branch with ' + t.label, tone: 'accent', run: () => { saveToolbar(C.createBranchWithTool(st.toolbar, id)); flash('New branch created', '#a98bff'); } },
+    ];
+    return {
+      keepView: 'tools',
+      items: [
+        { header: t.label },
+        { icon: t.icon, label: 'Open ' + t.label, run: () => runTool(id) },
+        'sep',
+        { icon: 'branch', label: 'Move to Branch', sub: branchSub },
+        { icon: 'chevL', label: 'Move Left', disabled: idx <= 0, run: () => saveToolbar(C.shiftToolbarEntry(st.toolbar, 'tool', id, -1)) },
+        { icon: 'chevR', label: 'Move Right', disabled: idx < 0 || idx >= st.toolbar.bar.length - 1, run: () => saveToolbar(C.shiftToolbarEntry(st.toolbar, 'tool', id, 1)) },
+        { icon: 'eyeoff', label: 'Hide from bar', tone: 'danger', run: () => { saveToolbar(C.moveToolbarItem(st.toolbar, { kind: 'tool', id }, { zone: 'hidden', index: st.toolbar.hidden.length })); flash(t.label + ' hidden'); } },
+        'sep',
+        ...toolbarPrefsItems(),
+      ],
+    };
+  }
+  // 3. Top pill branch button
+  const brBtn = target.closest('#t-bar .ib[data-branch]');
+  if (brBtn) {
+    const gid = brBtn.dataset.branch;
+    const idx = st.toolbar.bar.findIndex((x) => typeof x === 'object' && x.id === gid);
+    const g = idx >= 0 ? st.toolbar.bar[idx] : null;
+    if (!g) return null;
+    return {
+      keepView: 'tools',
+      items: [
+        { header: 'Branch · ' + g.name },
+        { icon: 'branch', label: 'Open Branch', run: () => setStack(true, 'branch:' + gid) },
+        { icon: 'edit', label: 'Rename Branch…', run: () => renameBranchPrompt(gid) },
+        { icon: 'chevL', label: 'Move Left', disabled: idx <= 0, run: () => saveToolbar(C.shiftToolbarEntry(st.toolbar, 'branch', gid, -1)) },
+        { icon: 'chevR', label: 'Move Right', disabled: idx >= st.toolbar.bar.length - 1, run: () => saveToolbar(C.shiftToolbarEntry(st.toolbar, 'branch', gid, 1)) },
+        { icon: 'out', label: 'Ungroup (return icons)', tone: 'danger', run: () => { saveToolbar(C.deleteBranch(st.toolbar, gid)); if (st.stackKind === 'branch:' + gid) setStack(false); flash('Branch ungrouped'); } },
+        'sep',
+        ...toolbarPrefsItems(),
+      ],
+    };
+  }
+  // 4. Tool tile inside open Branch Popover
+  const tile = target.closest('.branch-tile[data-tool]');
+  if (tile) {
+    const id = tile.dataset.tool, gid = tile.dataset.branch, t = C.TOOL_MAP[id];
+    if (!t) return null;
+    const otherBranches = st.toolbar.bar.filter((x) => typeof x === 'object' && x.id !== gid);
+    const items = [
+      { header: t.label },
+      { icon: t.icon, label: 'Open ' + t.label, run: () => runTool(id) },
+      'sep',
+      { icon: 'out', label: 'Move out to Main Bar', tone: 'accent', run: () => { saveToolbar(C.moveToolbarItem(st.toolbar, { kind: 'tool', id }, { zone: 'bar', index: st.toolbar.bar.length })); renderStack(); flash(t.label + ' moved to bar'); } },
+    ];
+    if (otherBranches.length) {
+      items.push({
+        icon: 'branch', label: 'Move to another Branch',
+        sub: otherBranches.map((g) => ({ icon: 'branch', label: g.name, run: () => { saveToolbar(C.moveToolbarItem(st.toolbar, { kind: 'tool', id }, { zone: 'group:' + g.id, index: 999 })); renderStack(); } })),
+      });
+    }
+    items.push(
+      { icon: 'eyeoff', label: 'Hide from bar', tone: 'danger', run: () => { saveToolbar(C.moveToolbarItem(st.toolbar, { kind: 'tool', id }, { zone: 'hidden', index: st.toolbar.hidden.length })); renderStack(); flash(t.label + ' hidden'); } },
+      'sep',
+      { icon: 'edit', label: 'Rename Branch…', run: () => renameBranchPrompt(gid) }
+    );
+    return { keepView: 'tools', items };
+  }
+  // 5. Password Vault row
+  const vRow = target.closest('.row.vault[data-id]');
+  if (vRow) {
+    const v = (st.vault.items || []).find((x) => String(x.id) === vRow.dataset.id);
+    if (v) {
+      const items = [
+        { header: v.site || 'Password' },
+        { icon: 'key', label: 'Copy Password (30s)', run: () => copyLogin(v, 'pass') },
+      ];
+      if (v.user) items.push({ icon: 'user', label: 'Copy Username', run: () => copyLogin(v, 'user') });
+      items.push(
+        { icon: 'eye', label: 'Reveal Password (4s)', run: async () => { const p = await window.qazi.vaultReveal(v.id); if (p) showHud('key', v.site || 'Password', p, 4200); } },
+        'sep',
+        { icon: 'edit', label: 'Edit Site / User / Password', tone: 'accent', run: () => editLogin(v) },
+        { icon: 'trash', label: 'Delete Password', tone: 'danger', run: () => window.qazi.vaultRemove(v.id) }
+      );
+      return { keepView: 'tools', items };
+    }
+  }
+  // 6. Quick Note / Reminder row
+  const nRow = target.closest('.row.note[data-id]');
+  if (nRow) {
+    const n = st.notes.find((x) => String(x.id) === nRow.dataset.id);
+    if (n) {
+      return {
+        keepView: 'tools',
+        items: [
+          { icon: 'copy', label: 'Copy Note', run: () => { window.qazi.copy(n.text); flash('Copied'); } },
+          { icon: 'edit', label: 'Edit Note', run: () => quickNote(n) },
+          { icon: 'cal', label: n.remind ? 'Reschedule (شمسی / قمری)' : 'Set Reminder (شمسی / قمری)', tone: 'accent', run: () => { st.remEdit = n; st.remOpen = true; renderStack(); } },
+          { icon: n.pinned ? 'pin' : 'pinned', label: n.pinned ? 'Unpin' : 'Pin on top', run: () => window.qazi.notePin(n.id).then(setNotes) },
+          'sep',
+          { icon: 'trash', label: 'Delete Note', tone: 'danger', run: () => window.qazi.noteRemove(n.id).then(setNotes) },
+        ],
+      };
+    }
+  }
+  // 7. Clipboard History row
+  const cRow = target.closest('.row.clip[data-id]');
+  if (cRow) {
+    const c = st.clips.find((x) => String(x.id) === cRow.dataset.id);
+    if (c) {
+      const items = [
+        { icon: 'copy', label: 'Copy again', run: () => { window.qazi.clipCopy(c.id); flash('Copied — paste with Ctrl+V'); } },
+        { icon: c.pinned ? 'pin' : 'pinned', label: c.pinned ? 'Unpin' : 'Pin on top', run: () => window.qazi.clipPin(c.id) },
+      ];
+      if (c.kind === 'image') {
+        items.push(
+          'sep',
+          { icon: 'pinshot', label: 'Pin Image on Screen', tone: 'accent', run: () => { window.qazi.pinClipId(c.id); setStack(false); } },
+          { icon: 'scan', label: 'Extract Text (OCR)', run: () => { window.qazi.ocrClipId(c.id); setStack(false); } },
+          { icon: 'qr', label: 'Scan QR Code', run: () => { window.qazi.qrClipId(c.id); setStack(false); } }
+        );
+      } else {
+        items.push({ icon: 'jot', label: 'Save as Quick Note', run: async () => { setNotes(await window.qazi.noteSave(null, c.preview, 0)); flash('Saved to Notes'); } });
+      }
+      items.push('sep', { icon: 'trash', label: 'Remove', tone: 'danger', run: () => window.qazi.clipRemove(c.id) });
+      return { keepView: 'tools', items };
+    }
+  }
+  // 8. Notification row or active notification pill
+  const notifRow = target.closest('.row[data-notif-id]');
+  const activeNotif = target.closest('[data-view="notif"]') && st.notif;
+  if (notifRow || activeNotif) {
+    const n = activeNotif || st.history.find((h) => String(h.id) === notifRow.dataset.notifId);
+    if (n) {
+      const fullText = [n.title, n.body].filter(Boolean).join(' — ');
+      const items = [];
+      if (n.otp) items.push({ icon: 'copy', label: 'Copy OTP: ' + n.otp, tone: 'accent', run: () => copyOtpCode(n.otp) });
+      if (fullText) items.push({ icon: 'copy', label: 'Copy Text', run: () => { window.qazi.copy(fullText); flash('Copied'); } });
+      if (n.aumid) items.push({ icon: 'link', label: 'Open App', run: () => { window.qazi.activate(n.id, n.aumid); dropHistory(n.id); if (activeNotif) endNotif(); } });
+      items.push('sep', { icon: 'close', label: 'Dismiss', tone: 'danger', run: () => { dropHistory(n.id); window.qazi.dismiss(n.id); if (activeNotif) endNotif(); } });
+      return { keepView: activeNotif ? 'notif' : 'tools', items };
+    }
+  }
+  // 9. Held shelf files (on pill or in files stack)
+  const fileEl = target.closest('.hf[data-path], .row.file[data-path]');
+  if (fileEl) {
+    const path = fileEl.dataset.path;
+    return {
+      keepView: cur === 'held' ? 'held' : 'tools',
+      items: [
+        { icon: 'file', label: 'Show in Folder', run: () => window.qazi.shelfReveal(path) },
+        { icon: 'copy', label: 'Copy Path', run: () => { window.qazi.copy(path); flash('Path copied'); } },
+        'sep',
+        { icon: 'close', label: 'Remove from Shelf', tone: 'danger', run: () => window.qazi.shelfRemove(path) },
+      ],
+    };
+  }
+  // 10. Media player view
+  if (target.closest('[data-view="media"]')) {
+    return {
+      keepView: 'media',
+      items: [
+        { header: st.media.title || 'Now Playing' },
+        { icon: st.media.playing ? 'pause' : 'play', label: st.media.playing ? 'Pause' : 'Play', run: optimisticToggle },
+        { icon: 'prev', label: 'Previous Track', run: () => window.qazi.media('prev') },
+        { icon: 'next', label: 'Next Track', run: () => window.qazi.media('next') },
+        'sep',
+        { icon: st.mute ? 'volume' : 'muted', label: st.mute ? 'Unmute Audio' : 'Mute Audio', run: () => window.qazi.toggleMute() },
+        { icon: 'more', label: 'Switch to Main Menu', run: () => setMenuMode(true) },
+      ],
+    };
+  }
+  // 11. Anywhere else on the pill (idle clock/eyes, date, empty tools bar)
+  if (target.closest('#island')) {
+    const items = [
+      { icon: 'cmd', label: 'Command Bar', key: 'Ctrl+Alt+Space', tone: 'accent', run: () => openCmd() },
+      { icon: 'pinshot', label: 'Pin Screenshot', key: 'Ctrl+Alt+P', run: () => window.qazi.action('pin') },
+      { icon: 'qr', label: 'Scan QR Code', key: 'Ctrl+Alt+Q', run: () => window.qazi.action('qr') },
+      { icon: 'scan', label: 'Grab Text (OCR)', key: 'Ctrl+Alt+T', run: () => window.qazi.action('ocr') },
+      { icon: 'power', label: st.power.active ? 'Manage Shutdown Timer…' : 'Shutdown / Sleep Timer…', run: () => { st.holdUntil = Date.now() + 5000; setStack(true, 'power'); } },
+      'sep',
+      { icon: 'cal', label: 'Calendar', sub: calendarSubItems() },
+      { icon: 'eye', label: st.face === 'eyes' ? 'Resting pill: Eyes → Clock' : 'Resting pill: Clock → Eyes', run: () => window.qazi.setSetting('face', st.face === 'eyes' ? 'clock' : 'eyes') },
+      ...toolbarPrefsItems(),
+      'sep',
+      { icon: 'gear', label: 'Settings', run: () => { st.holdUntil = Date.now() + 5000; setStack(true, 'settings'); } },
+    ];
+    if (st.pinsCount > 0) {
+      items.splice(2, 0, { icon: 'close', label: `Close All Pins (${st.pinsCount})`, tone: 'danger', run: async () => { const n = await window.qazi.pinsCloseAll(); showHud('pinshot', 'Closed ' + n + ' pin' + (n === 1 ? '' : 's'), '', 1800, 'faded'); } });
+    }
+    return { keepView: cur === 'tools' ? 'tools' : null, items };
+  }
+  return null;
+}
+
+ctxMenu.addEventListener('mousedown', (e) => e.preventDefault());
+ctxSub.addEventListener('mousedown', (e) => e.preventDefault());
+document.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  if (st.tbDragging) return;
+  const built = buildContextMenu(e.target);
+  if (built && built.items.length) openCtx(e.clientX, e.clientY, built.items, built.keepView);
+  else closeCtx();
+});
+document.addEventListener('pointerdown', (e) => {
+  if (st.ctxOpen && !e.target.closest('#ctx-menu, #ctx-sub')) closeCtx();
+}, true);
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && st.ctxOpen) { e.preventDefault(); closeCtx(); }
+});
+
+// ------------------------------------------------------------ notification stack
 const rel = (ts) => {
   const m = Math.floor((Date.now() - ts) / 60000);
   return m < 1 ? 'now' : m < 60 ? m + 'm' : m < 1440 ? Math.floor(m / 60) + 'h' : Math.floor(m / 1440) + 'd';
@@ -396,7 +1119,7 @@ function renderFiles() {
     stackList.appendChild(e); return;
   }
   st.shelf.forEach((f, i) => {
-    const row = document.createElement('div'); row.className = 'row file'; row.style.setProperty('--i', Math.min(i, 6));
+    const row = document.createElement('div'); row.className = 'row file'; row.dataset.path = f.path; row.style.setProperty('--i', Math.min(i, 6));
     row.draggable = true; row.title = 'Drag this out to drop the file somewhere — click to show it in its folder';
     const ic = document.createElement('div'); ic.className = 'ic plain';
     if (f.icon) ic.style.backgroundImage = `url(data:image/png;base64,${f.icon})`; else ic.innerHTML = svg('file');
@@ -423,18 +1146,22 @@ function renderClips() {
     stackList.appendChild(e); return;
   }
   st.clips.forEach((c, i) => {
-    const row = document.createElement('div'); row.className = 'row clip' + (c.pinned ? ' pinned' : ''); row.style.setProperty('--i', Math.min(i, 6));
-    row.title = 'Click to copy it again';
+    const row = document.createElement('div'); row.className = 'row clip' + (c.pinned ? ' pinned' : ''); row.dataset.id = c.id; row.style.setProperty('--i', Math.min(i, 6));
+    row.title = 'Click to copy · Right-click for more';
     const pin = document.createElement('button'); pin.className = 'pin'; pin.title = c.pinned ? 'Unpin' : 'Pin (kept on top, and after a restart)'; pin.innerHTML = svg(c.pinned ? 'pinned' : 'pin');
     const box = document.createElement('span'); box.className = 'mqbox'; box.dir = 'auto';
     const mq = document.createElement('span'); mq.className = 'mq'; mq.textContent = c.preview + (c.len > c.preview.length + 20 ? '…' : '');
     box.appendChild(mq);
     const tm = document.createElement('span'); tm.className = 'tm dim';
     const x = document.createElement('button'); x.className = 'x'; x.title = 'Remove'; x.innerHTML = svg('close');
-    if (c.kind === 'image') {       // a copied picture: its thumbnail and size
+    if (c.kind === 'image') {       // a copied picture: thumbnail + pin-on-screen + OCR actions
       const im = document.createElement('img'); im.className = 'thumb'; im.src = 'data:image/png;base64,' + c.thumb; im.draggable = false;
       box.classList.add('dim'); tm.innerHTML = '';
-      row.append(pin, im, box, tm, x);
+      const ps = document.createElement('button'); ps.className = 'act'; ps.title = 'Pin image on screen'; ps.innerHTML = svg('pinshot');
+      ps.addEventListener('click', (e) => { e.stopPropagation(); window.qazi.pinClipId(c.id); setStack(false); });
+      const oc = document.createElement('button'); oc.className = 'act'; oc.title = 'Extract text (OCR)'; oc.innerHTML = svg('scan');
+      oc.addEventListener('click', (e) => { e.stopPropagation(); window.qazi.ocrClipId(c.id); setStack(false); });
+      row.append(pin, im, box, ps, oc, tm, x);
     } else {
       tm.textContent = c.len > 999 ? Math.round(c.len / 1000) + 'k' : c.len; tm.title = c.len + ' characters';
       row.append(pin, box, tm, x);
@@ -456,8 +1183,9 @@ window.qazi.clipsGet().then(setClips);
 
 function renderStack() {
   stackList.textContent = '';
-  stackList.classList.toggle('panel', ['settings', 'beam', 'mon'].includes(st.stackKind));      // one card, not a list: no scrolling, no fade
-  if (st.stackKind !== 'vault' && stackHead.dataset.kind) { stackHead.textContent = ''; stackHead.dataset.kind = ''; stackHead.classList.remove('on'); }
+  const isPanel = ['settings', 'beam', 'mon', 'power'].includes(st.stackKind) || st.stackKind.startsWith('branch:') || (st.stackKind === 'notes' && st.remOpen) || (st.stackKind === 'vault' && !!st.vaultEdit);
+  stackList.classList.toggle('panel', isPanel);
+  if (st.stackKind !== 'vault' && st.stackKind !== 'notes' && stackHead.dataset.kind) { stackHead.textContent = ''; stackHead.dataset.kind = ''; stackHead.classList.remove('on'); }
   if (st.stackKind === 'files') { renderFiles(); return; }
   if (st.stackKind === 'clips') { renderClips(); return; }
   if (st.stackKind === 'notes') { renderNotes(); return; }
@@ -467,6 +1195,9 @@ function renderStack() {
   if (st.stackKind === 'tour') { renderTour(); return; }
   if (st.stackKind === 'beam') { renderBeam(); return; }
   if (st.stackKind === 'mon') { renderMon(); return; }
+  if (st.stackKind === 'power') { renderPower(); return; }
+  if (st.stackKind === 'cmd') { renderCmd(); return; }
+  if (st.stackKind.startsWith('branch:')) { renderBranch(st.stackKind.slice(7)); return; }
   $('#stack-clear').textContent = 'Clear all';
   $('#stack-clear').classList.toggle('hidden', !st.history.length);
   if (!st.history.length) {
@@ -479,7 +1210,7 @@ function renderStack() {
   for (const n of st.history) { const k = n.aumid || n.app || '?'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(n); }
   let i = 0;
   const line = (n, extra) => {
-    const row = document.createElement('div'); row.className = 'row' + (extra ? ' ' + extra : ''); row.style.setProperty('--i', Math.min(i++, 6));
+    const row = document.createElement('div'); row.className = 'row' + (extra ? ' ' + extra : ''); row.dataset.notifId = n.id; row.style.setProperty('--i', Math.min(i++, 6));
     const ic = document.createElement('div'); ic.className = 'ic'; paintIcon(ic, n);
     const app = document.createElement('span'); app.className = 'app dim'; app.textContent = n.app || '';
     const box = document.createElement('span'); box.className = 'mqbox'; box.dir = 'auto';
@@ -489,7 +1220,14 @@ function renderStack() {
     box.appendChild(mq);
     const tm = document.createElement('span'); tm.className = 'tm dim'; tm.textContent = rel(n.ts);
     const x = document.createElement('button'); x.className = 'x'; x.innerHTML = svg('close');
-    row.append(ic, app, box, tm, x);
+    row.append(ic, app, box);
+    if (n.otp) {
+      const ob = document.createElement('button'); ob.className = 'otp-chip'; ob.title = 'Copy code ' + n.otp;
+      ob.innerHTML = svg('copy') + '<span>' + n.otp + '</span>';
+      ob.addEventListener('click', (e) => { e.stopPropagation(); copyOtpCode(n.otp); });
+      row.appendChild(ob);
+    }
+    row.append(tm, x);
     row.addEventListener('mouseenter', () => startMarquee(box));
     row.addEventListener('mouseleave', () => stopMarquee(box));
     return { row, x, tm };
@@ -527,33 +1265,31 @@ let freshT = 0;
 function setStack(open, kind) {
   kind = kind || st.stackKind;
   if (st.stackOpen === open && (!open || kind === st.stackKind)) return;
-  if (st.stackOpen && st.stackKind === 'vault') releaseKeys(true);      // leaving the passwords: the keyboard goes back
+  closeCtx();
+  if (st.stackOpen && (st.stackKind === 'vault' || st.stackKind === 'notes' || st.stackKind === 'settings')) releaseKeys(true);
+  if (st.stackOpen && st.stackKind === 'cmd' && (!open || kind !== 'cmd')) { st.cmdMode = false; if (st.typing) closeTyping(false); }
+  if (st.stackOpen && st.stackKind === 'notes' && (!open || kind !== 'notes')) { st.remOpen = false; st.remEdit = null; }
+  if (st.stackOpen && st.stackKind === 'vault' && (!open || kind !== 'vault')) { st.vaultEdit = null; }
   if (open && kind === 'vault') { st.vaultQ = ''; st.vaultSel = 0; stackHead.dataset.kind = ''; }
+  if (open && kind === 'notes') { stackHead.dataset.kind = ''; }
   if (st.stackOpen && st.stackKind === 'beam' && !(open && kind === 'beam')) beamClose();
   if (open && kind === 'beam') beamOpen();
   st.stackOpen = open;
   if (open) st.stackKind = kind;
   stackEl.classList.toggle('open', open);
-  $('#t-inbox').classList.toggle('active', open && st.stackKind === 'notifs');
-  $('#t-shelf').classList.toggle('active', open && st.stackKind === 'files');
-  $('#t-clips').classList.toggle('active', open && st.stackKind === 'clips');
-  $('#t-notes').classList.toggle('active', open && st.stackKind === 'notes');
-  $('#t-vault').classList.toggle('active', open && st.stackKind === 'vault');
-  $('#t-beam').classList.toggle('active', open && st.stackKind === 'beam');
-  $('#t-mon').classList.toggle('active', open && st.stackKind === 'mon');
   window.qazi.setMon(open && kind === 'mon');
-  $('#t-gear').classList.toggle('active', open && st.stackKind === 'settings');
-  $('#t-speedo').classList.toggle('active', open && st.stackKind === 'speedo');
   if (open && kind === 'speedo') loadLocations();
   if (open && kind === 'vault') window.qazi.vaultList().then(setVault);
+  if (open && kind === 'power') window.qazi.powerStatus().then(applyPower);
   island.classList.remove('hover');
   if (open) {
-    st.manual = 'tools';
-    if (kind === 'notifs') { st.unseen = 0; updateBadge(); }
+    if (kind !== 'cmd') st.manual = 'tools';
+    if (kind === 'notifs') { st.unseen = 0; }
     renderStack();
     stackList.scrollTop = 0;
     stackEl.classList.add('fresh'); clearTimeout(freshT); freshT = setTimeout(() => stackEl.classList.remove('fresh'), 800);
   }
+  syncToolStates();
   render();
 }
 function addHistory(n) {
@@ -569,7 +1305,8 @@ function dropHistory(id) {
   if (st.history.length !== before && st.stackOpen && st.stackKind === 'notifs') renderStack();
 }
 function onNotif(m) {
-  const n = { id: String(m.id), aumid: m.aumid, app: m.app, title: m.title, body: m.body, icon: m.icon, ts: m.ts || Date.now() };
+  const otpHit = st.otpDetect ? C.extractOtp(m.title, m.body, m.app) : null;
+  const n = { id: String(m.id), aumid: m.aumid, app: m.app, title: m.title, body: m.body, icon: m.icon, ts: m.ts || Date.now(), otp: otpHit ? otpHit.code : '', long: !!otpHit };
   if (!n.title && !n.body) return;
   addHistory(n);
   if (m.old) return;                       // it was already waiting in the notification center
@@ -599,7 +1336,7 @@ function setShelf(list) {
   // on the pill itself: up to five of them side by side (one alone also shows its name)
   const box = $('#hd-files'); box.textContent = '';
   st.shelf.slice(-5).forEach((f) => {
-    const el = document.createElement('div'); el.className = 'hf'; el.draggable = true;
+    const el = document.createElement('div'); el.className = 'hf'; el.dataset.path = f.path; el.draggable = true;
     el.title = f.name + ' — drag it out to drop it somewhere, click to show it in its folder';
     const ic = document.createElement('span'); ic.className = 'ic';
     if (f.icon) ic.style.backgroundImage = `url(data:image/png;base64,${f.icon})`; else ic.innerHTML = svg('file');
@@ -783,7 +1520,7 @@ window.qazi.onHelper((m) => {
     showHud(audio ? 'headphones' : 'bluetooth', m.name, m.on ? 'Connected' : 'Disconnected', 2600, m.on ? 'blue pop' : 'faded');
   }
   else if (m.t === 'update') {
-    st.update = m.version; gearBadge.classList.add('on');
+    st.update = m.version; syncToolStates();
     showNotif({ app: 'Update', title: 'Version ' + m.version + ' is ready', body: 'click to install now (it also installs by itself when you step away)', action: 'update', long: true });
     if (st.stackOpen && st.stackKind === 'settings') renderStack();
   }
@@ -842,7 +1579,7 @@ function sampleLevels(t, playing) {
 }
 
 // ------------------------------------------------------------ the night sky: gradient, drifting lights, twinkling stars
-const SKY_W = 600, SKY_H = 36;
+const SKY_W = 680, SKY_H = 42;
 const sky = $('#sky'), skyG = sky.getContext('2d');
 function sizeSky() {
   const dpr = window.devicePixelRatio || 1;
@@ -1043,7 +1780,7 @@ const goo = $('#goo'), gooG = goo.getContext('2d');
 const lumps = Array.from({ length: 44 }, (_, i) => ({ s: Math.random(), v: (0.006 + Math.random() * 0.012) * (Math.random() < 0.5 ? 1 : -1), ph: Math.random() * 6.283, sp: 0.8 + Math.random() * 1.8, r: 6 + Math.random() * 5 }));
 const tendrils = Array.from({ length: 8 }, () => ({ s: Math.random(), len: 0, to: 0, at: 0, ph: Math.random() * 6.283 }));
 function onEdge(s, W, cx) {          // a point on the outline of the pill (a stadium), and which way is "out"
-  const R = SKY_H / 2, top = 8, flat = Math.max(0, W - 2 * R), L = 2 * flat + 2 * Math.PI * R;
+  const H = island.clientHeight || SKY_H, R = H / 2, top = 8, flat = Math.max(0, W - 2 * R), L = 2 * flat + 2 * Math.PI * R;
   let d = (((s % 1) + 1) % 1) * L;
   const xl = cx - flat / 2, xr = cx + flat / 2, cy = top + R;
   if (d < flat) return [xl + d, top + 2 * R, 0, 1];                    // bottom edge, left to right
@@ -1058,11 +1795,11 @@ let gooOn = false;
 function drawGoo(t, dt, on, live) {
   if (!on) { if (gooOn) { gooOn = false; gooG.clearRect(0, 0, goo.width, goo.height); goo.style.opacity = 0; } return; }
   if (!gooOn) { gooOn = true; goo.style.opacity = 1; }
-  const g = gooG, W = island.clientWidth, cx = goo.width / 2;
+  const g = gooG, W = island.clientWidth, H = island.clientHeight || SKY_H, cx = goo.width / 2;
   g.clearRect(0, 0, goo.width, goo.height);
   g.fillStyle = '#000';
   // the outline itself is a slow wave all the way round, so no straight edge is left however wide the pill is
-  const L = 2 * Math.max(0, W - SKY_H) + Math.PI * SKY_H;
+  const L = 2 * Math.max(0, W - H) + Math.PI * H;
   g.beginPath();
   for (let d = 0; d < L; d += 4) {
     const [x, y, nx, ny] = onEdge(d / L, W, cx);
@@ -1351,13 +2088,15 @@ const fWeek = new Intl.DateTimeFormat('en-GB', { weekday: 'short' });
 const fGreg = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
 const fShamsi = new Intl.DateTimeFormat('en-US-u-ca-persian-nu-latn', { day: 'numeric', month: 'long' });
 const fShamsiFa = new Intl.DateTimeFormat('fa-IR-u-ca-persian', { weekday: 'long', day: 'numeric', month: 'long' });
+const fQamariFa = new Intl.DateTimeFormat('fa-IR-u-ca-islamic-umalqura', { day: 'numeric', month: 'long' });
 const parts = (f, d) => Object.fromEntries(f.formatToParts(d).map((p) => [p.type, p.value]));
-const CALENDARS = ['gregorian', 'shamsi', 'shamsi-fa', 'both'];
+const CALENDARS = ['gregorian', 'shamsi', 'shamsi-fa', 'qamari', 'both'];
 function dateText(d) {
   const wk = fWeek.format(d), g = fGreg.format(d);
   const sp = parts(fShamsi, d), sh = sp.day + ' ' + sp.month;
   if (st.calendar === 'shamsi') return wk + ', ' + sh;
   if (st.calendar === 'shamsi-fa') { const p = parts(fShamsiFa, d); return p.weekday + ' ' + p.day + ' ' + p.month; }
+  if (st.calendar === 'qamari') { const p = parts(fQamariFa, d); return p.day + ' ' + p.month; }
   if (st.calendar === 'both') return g + ' · ' + sh;
   return wk + ', ' + g;
 }
@@ -1366,6 +2105,18 @@ $('#t-date').addEventListener('click', () => {
   window.qazi.setCalendar(st.calendar); tick(); render();
 });
 const mmss = (ms) => { const s = Math.ceil(ms / 1000), h = Math.floor(s / 3600); return (h ? h + ':' : '') + pad(Math.floor(s % 3600 / 60)) + ':' + pad(s % 60); };
+function paintIdlePower() {
+  const el = $('#i-power');
+  if (!st.power.active) { el.innerHTML = ''; el.classList.remove('urgent'); return; }
+  const left = Math.max(0, st.power.endMs ? st.power.endMs - Date.now() : st.power.leftMs);
+  el.innerHTML = svg('power') + '<span>' + mmss(left) + '</span>';
+  el.classList.toggle('urgent', left <= 60000);
+}
+$('#i-power').addEventListener('click', (e) => {
+  e.stopPropagation();
+  st.holdUntil = Date.now() + 5000;
+  setStack(true, 'power');
+});
 function tick() {
   const d = new Date(), hm = pad(d.getHours()) + ':' + pad(d.getMinutes());
   const left = timer.running ? Math.max(0, timer.endAt - Date.now()) : timer.left;
@@ -1377,6 +2128,7 @@ function tick() {
   it.textContent = timer.running ? mmss(left) : hm;
   it.classList.toggle('count', timer.running);
   views.idle.classList.toggle('faceon', st.face === 'eyes' && !timer.running);
+  paintIdlePower();
   $('#t-time').textContent = hm;
   const dt = dateText(d), td = $('#t-date');
   if (td.textContent !== dt) td.textContent = dt;
@@ -1387,7 +2139,7 @@ function tick() {
   setIcon($('#tm-start'), timer.running ? 'pause' : 'play');
 }
 let tickN = 0;
-setInterval(() => { if (timer.running || timer.done || ++tickN % 5 === 0) tick(); }, 200);      // the clock needs a look once a second; a running timer five times
+setInterval(() => { if (timer.running || timer.done || st.power.active || ++tickN % 5 === 0) tick(); }, 200);      // the clock needs a look once a second; a running timer five times
 
 if (navigator.getBattery) {
   navigator.getBattery().then((b) => {
@@ -1409,8 +2161,7 @@ if (navigator.getBattery) {
 }
 
 // ------------------------------------------------------------ tools
-$$('[data-act]').forEach((b) => b.addEventListener('click', async () => {
-  const a = b.dataset.act;
+function runTool(a) {
   if (a === 'inbox') { setStack(!(st.stackOpen && st.stackKind === 'notifs'), 'notifs'); return; }
   if (a === 'shelf') {
     if (st.heldHidden) { st.heldHidden = false; setStack(false); st.manual = null; render(); return; }      // back to the files on the pill
@@ -1419,13 +2170,17 @@ $$('[data-act]').forEach((b) => b.addEventListener('click', async () => {
   if (a === 'mon') { setStack(!(st.stackOpen && st.stackKind === 'mon'), 'mon'); return; }
   if (a === 'timer') { setStack(false); st.manual = 'timer'; render(); return; }
   if (a === 'settings') { setStack(!(st.stackOpen && st.stackKind === 'settings'), 'settings'); return; }
-  if (a === 'notes') { if (st.stackOpen && st.stackKind === 'notes') setStack(false); else quickNote(); return; }
+  if (a === 'notes') { setStack(!(st.stackOpen && st.stackKind === 'notes'), 'notes'); return; }
   if (a === 'beam') { setStack(!(st.stackOpen && st.stackKind === 'beam'), 'beam'); return; }
   if (a === 'vault') { setStack(!(st.stackOpen && st.stackKind === 'vault'), 'vault'); return; }
   if (a === 'clips') { setStack(!(st.stackOpen && st.stackKind === 'clips'), 'clips'); return; }
   if (a === 'speedo') { setStack(!(st.stackOpen && st.stackKind === 'speedo'), 'speedo'); return; }
+  if (a === 'power') { setStack(!(st.stackOpen && st.stackKind === 'power'), 'power'); return; }
+  if (a === 'cmd') { if (st.cmdMode) closeCmd(true); else openCmd(); return; }
+  if (a === 'ocr' || a === 'pin' || a === 'qr' || a === 'screenshot') { setStack(false); window.qazi.action(a); return; }
   window.qazi.action(a);
-}));
+}
+$$('[data-act]').forEach((b) => b.addEventListener('click', () => runTool(b.dataset.act)));
 
 // ------------------------------------------------------------ timer
 function beep() {
@@ -1496,12 +2251,32 @@ function ask(o) {
   });
 }
 function answer(v) {
+  if (st.cmdMode) {
+    if (v === null) { closeCmd(true); return; }
+    const item = st.cmdList[st.cmdSel];
+    if (item) runCmdItem(item);
+    else closeCmd(true);
+    return;
+  }
   if (!askDone) return;
   const d = askDone; askDone = null;
   if (v === null || !askKeep) closeTyping(true);
   d(v);
 }
+inText.addEventListener('input', () => {
+  if (!st.cmdMode) return;
+  st.cmdQ = inText.value;
+  st.cmdSel = 0;
+  updateCmd();
+});
 inText.addEventListener('keydown', (e) => {
+  if (st.cmdMode && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+    e.preventDefault();
+    if (!st.cmdList.length) return;
+    st.cmdSel = clamp(st.cmdSel + (e.key === 'ArrowDown' ? 1 : -1), 0, st.cmdList.length - 1);
+    markCmdSel();
+    return;
+  }
   if (e.key === 'Enter') { e.preventDefault(); answer(inText.value); }
   else if (e.key === 'Escape') { e.preventDefault(); answer(null); }
 });
@@ -1510,6 +2285,7 @@ $('#in-cancel').addEventListener('click', () => answer(null));
 // clicking somewhere else puts the field away (without pulling the focus back) — or, for the password steps,
 // leaves it waiting on the pill
 window.addEventListener('blur', () => {
+  closeCtx();
   if (st.keys) {
     st.keys = false; if (!st.typing) window.qazi.setTyping(false, false);
     if (st.stackOpen && st.stackKind === 'vault') markSel();
@@ -1522,6 +2298,7 @@ window.addEventListener('blur', () => {
     return;
   }
   if (Date.now() - askAt < 500) return;
+  if (st.cmdMode) { closeCmd(false); return; }
   const d = askDone; askDone = null;
   closeTyping(false);
   if (d) d(null);
@@ -1542,81 +2319,463 @@ function holdKeys(then) {
 }
 window.addEventListener('focus', () => {
   const q = $('#v-search');
-  if (st.keys && q && st.stackOpen && st.stackKind === 'vault' && document.activeElement !== q) q.focus();
+  if (st.keys && q && st.stackOpen && st.stackKind === 'vault' && !st.vaultEdit && document.activeElement !== q) q.focus();
 });
-// buttons under the pill never take the focus away from a search box
-stackEl.addEventListener('mousedown', (e) => { if (e.target.closest('button')) e.preventDefault(); });
+// buttons and command rows under the pill never take the focus away from an active text field
+stackEl.addEventListener('mousedown', (e) => { if (e.target.closest('button, .row.cmd')) e.preventDefault(); });
 function releaseKeys(restore) {
   if (!st.keys) return;
   st.keys = false;
   if (!st.typing) window.qazi.setTyping(false, !!restore);
 }
 
-// ------------------------------------------------------------ quick notes
-// Jot a line and it is kept. A time in the line ("call Ali in 20m", "at 18:30 gym", "۱۰ دقیقه دیگه چای")
-// turns it into a reminder that comes back as a notification.
-const faDigits = (s) => s.replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
-function parseReminder(raw) {
-  const text = faDigits(raw);
-  const clean = (m) => (text.slice(0, m.index) + ' ' + text.slice(m.index + m[0].length)).replace(/\s+/g, ' ').trim() || raw.trim();
-  let m = /(?:^|\s)(?:in|after)\s+(\d+(?:\.\d+)?)\s*(s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?)(?=\s|$)/i.exec(text);
-  if (m) {
-    const u = m[2][0].toLowerCase(), k = u === 's' ? 1000 : u === 'm' ? 60000 : 3600000;
-    return { text: clean(m), at: Date.now() + Math.round(parseFloat(m[1]) * k) };
-  }
-  m = /(\d+)\s*(ثانیه|دقیقه|ساعت)\s*(?:دیگه|دیگر|بعد)/.exec(text);
-  if (m) { const k = m[2] === 'ثانیه' ? 1000 : m[2] === 'دقیقه' ? 60000 : 3600000; return { text: clean(m), at: Date.now() + Number(m[1]) * k }; }
-  m = /(?:^|\s)(tomorrow\s+|فردا\s+)?(?:at|ساعت)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?(?=\s|$)/i.exec(text);
-  if (m) {
-    let h = Number(m[2]); const min = Number(m[3] || 0), ap = (m[4] || '').toLowerCase();
-    if (ap === 'pm' && h < 12) h += 12; if (ap === 'am' && h === 12) h = 0;
-    if (h > 23 || min > 59) return { text: raw.trim(), at: 0 };
-    const d = new Date(); d.setHours(h, min, 0, 0);
-    if (m[1] || d.getTime() <= Date.now()) d.setDate(d.getDate() + 1);
-    return { text: clean(m), at: d.getTime() };
-  }
-  return { text: raw.trim(), at: 0 };
+// ------------------------------------------------------------ Mini Command Bar (Ctrl+Alt+Space)
+// Live calculator, Shamsi/Qamari/Gregorian date converter, shutdown & timer commands, system actions,
+// and unified search across Notes, Clipboard History, and Passwords.
+function openCmd() {
+  if (askDone) { const d = askDone; askDone = null; d(null); }
+  st.cmdMode = true; st.cmdQ = ''; st.cmdSel = 0; askKeep = false; askStay = false; askAt = Date.now();
+  setIcon($('#in-icon'), 'cmd');
+  inText.type = 'text';
+  inText.placeholder = 'Command, calc, “shutdown 30m”, “15 رمضان”, search…';
+  inText.value = '';
+  $('#in-hint').textContent = '↵';
+  st.keys = false; st.typing = true;
+  if (st.parked) setParked(false);
+  setStack(true, 'cmd');
+  updateCmd();
+  syncMouse(); render();
+  window.qazi.setTyping(true).then(() => setTimeout(() => { if (st.cmdMode) inText.focus(); }, 90));
 }
+function closeCmd(restore) {
+  if (!st.cmdMode) return;
+  st.cmdMode = false; st.cmdQ = ''; st.cmdList = [];
+  closeTyping(restore);
+  if (st.stackOpen && st.stackKind === 'cmd') setStack(false);
+}
+function startCountdown(secs) {
+  timer.left = clamp(secs * 1000, 1000, 12 * 3600000);
+  timer.endAt = Date.now() + timer.left;
+  timer.running = true; timer.done = false;
+  tick(); render();
+  showHud('timer', 'Timer started', mmss(timer.left), 2000, 'pop');
+}
+function fmtClockAt(secs) {
+  const d = new Date(Date.now() + secs * 1000);
+  return pad(d.getHours()) + ':' + pad(d.getMinutes());
+}
+function buildCmdList(raw) {
+  const q = (raw || '').trim(), qn = C.faDigits(q), ql = qn.toLowerCase();
+  const out = [];
+  const push = (it) => out.push(it);
+
+  // 1. Live math calculation
+  if (qn && qn.length <= 80 && /^[\d\s+\-*/().,%^×÷=]+$/.test(qn) && /[+\-*/^×÷%]/.test(qn)) {
+    const v = calc(qn.replace(/^=/, ''));
+    if (v !== null) {
+      const ans = String(Math.round(v * 1e8) / 1e8);
+      const pretty = Number(ans).toLocaleString('en', { maximumFractionDigits: 8 });
+      push({ icon: 'calc', title: '= ' + pretty, sub: 'Copy result', tag: 'Calc', tagCls: 'calc', hint: '= ' + pretty, run: () => { window.qazi.copy(ans); showHud('calc', '= ' + pretty, 'copied', 2000, 'green pop'); } });
+    }
+  }
+
+  // 2. Shutdown / Sleep / Restart timer commands (EN + FA)
+  const pwrRe = /^(?:(shutdown|poweroff|off|خاموش(?:\s*شدن)?|خاموشی)|(sleep|خواب)|(restart|reboot|ریستارت|ری‌استارت))\s+(.+)$/i;
+  const pm = pwrRe.exec(qn);
+  if (pm) {
+    const act = pm[2] ? 'sleep' : pm[3] ? 'restart' : 'shutdown';
+    const label = act === 'sleep' ? 'Sleep' : act === 'restart' ? 'Restart' : 'Shutdown';
+    const arg = pm[4].trim();
+    if (/^(cancel|stop|off|لغو|توقف|کنسل)$/i.test(arg)) {
+      push({ icon: 'power', title: 'Cancel scheduled power timer', sub: 'Stops the countdown', tag: 'Power', tagCls: 'pwr', run: () => { window.qazi.powerCancel(); showHud('power', 'Cancelled', 'power timer stopped', 2000, 'faded'); } });
+    } else {
+      const secs = C.parseDurationSeconds(arg);
+      if (secs >= 10) {
+        push({ icon: 'power', title: `${label} in ${mmss(secs * 1000)}`, sub: `at ${fmtClockAt(secs)}`, tag: 'Power', tagCls: 'pwr', hint: fmtClockAt(secs), run: () => { window.qazi.powerSchedule(act, secs); showHud('power', label + ' scheduled', 'at ' + fmtClockAt(secs), 2400, 'red pop'); } });
+      }
+    }
+  }
+  if (/^(?:لغو\s*خاموش|cancel\s*shutdown|stop\s*shutdown)/i.test(qn) && st.power.active) {
+    push({ icon: 'power', title: 'Cancel scheduled ' + st.power.action, sub: 'Stops the countdown now', tag: 'Power', tagCls: 'pwr', run: () => { window.qazi.powerCancel(); showHud('power', 'Cancelled', '', 1800, 'faded'); } });
+  }
+
+  // 3. Quick Timer: "t 15m", "timer 25", "تایمر 10 دقیقه"
+  const tm = /^(?:t|timer|تایمر)\s+(.+)$/i.exec(qn);
+  if (tm) {
+    const secs = C.parseDurationSeconds(tm[1]);
+    if (secs >= 5) {
+      push({ icon: 'timer', title: 'Start timer ' + mmss(secs * 1000), sub: 'Countdown on pill', tag: 'Timer', hint: mmss(secs * 1000), run: () => startCountdown(secs) });
+    }
+  }
+
+  // 4. Quick Note / Reminder: "n ...", "note ...", "یادداشت ...", "یادآور ..."
+  const nm = /^(?:n|note|rem|remind|یادداشت|یادآور)\s+(.+)$/i.exec(qn);
+  if (nm) {
+    const r = C.parseReminder(nm[1]);
+    push({
+      icon: r.at ? 'bell' : 'jot',
+      title: r.at ? 'Remind ' + fmtWhen(r.at) : 'Save note',
+      sub: r.text,
+      tag: r.at ? 'Remind' : 'Note',
+      tagCls: r.at ? 'cal' : '',
+      run: async () => { setNotes(await window.qazi.noteSave(null, r.text, r.at)); showHud(r.at ? 'bell' : 'jot', r.at ? 'Reminder ' + fmtWhen(r.at) : 'Noted', r.text, 2200, 'pop'); emote('happy', 1100); },
+    });
+  }
+
+  // 5. Volume command: "vol 60" / "ولوم 40"
+  const vm = /^(?:vol|volume|ولوم|صدا)\s+(\d{1,3})%?$/i.exec(qn);
+  if (vm) {
+    const pct = clamp(Number(vm[1]), 0, 100);
+    push({ icon: 'volume', title: 'Set volume to ' + pct + '%', sub: 'System audio', tag: 'Audio', run: () => { st.vol = pct; st.mute = false; window.qazi.setVolume(pct / 100); showHud('volume', 'Volume ' + pct + '%', '', 1500); } });
+  }
+
+  // 6. Direct URL open
+  if (/^https?:\/\/[^\s"<>]+$/i.test(qn)) {
+    push({ icon: 'link', title: 'Open URL', sub: qn, tag: 'Web', run: () => window.qazi.openUrl(qn) });
+  }
+
+  // 7. Live Date conversion (Shamsi / Qamari / Gregorian, including past dates) & direct natural reminder
+  if (qn && !nm && !pm && !tm) {
+    const r = C.parseReminder(qn, new Date(), { allowPast: true });
+    if (r.cal && r.at && !r.hasText) {
+      const dt = new Date(r.at);
+      const [sy, sm, sd] = C.dateToCal(dt, 'shamsi');
+      const [qy, qm, qd] = C.dateToCal(dt, 'qamari');
+      const gStr = `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`;
+      const sStr = `${sd} ${C.SHAMSI_FA[sm - 1]} ${sy}`;
+      const qStr = `${qd} ${C.QAMARI_FA[qm - 1]} ${qy}`;
+      const ans = r.cal === 'gregorian' ? `${sStr} · ${qStr}` : r.cal === 'shamsi' ? `${gStr} · ${qStr}` : `${sStr} · ${gStr}`;
+      push({ icon: 'cal', title: ans, sub: 'Click / Enter to copy', tag: 'Date', tagCls: 'cal', hint: ans, run: () => { window.qazi.copy(ans); showHud('cal', 'Date copied', ans, 2400, 'green pop'); } });
+    } else if (r.hasText && r.at > Date.now()) {
+      push({
+        icon: 'bell',
+        title: 'Remind ' + fmtWhen(r.at),
+        sub: r.text,
+        tag: 'Remind',
+        tagCls: 'cal',
+        hint: fmtWhen(r.at),
+        run: async () => { setNotes(await window.qazi.noteSave(null, r.text, r.at)); showHud('bell', 'Reminder ' + fmtWhen(r.at), r.text, 2400, 'green pop'); emote('happy', 1100); },
+      });
+    }
+  }
+
+  // 8. Built-in quick actions
+  const ACTIONS = [
+    { id: 'pin', icon: 'pinshot', title: 'Pin Screenshot', sub: 'Float a screen region on top (Ctrl+Alt+P)', keys: 'pin screenshot پین اسکرین شات snipaste', tag: 'Tool', noRestore: true, run: () => window.qazi.action('pin') },
+    { id: 'pinclip', icon: 'pinshot', title: 'Pin Clipboard Image', sub: 'Float the copied image on screen', keys: 'pin clip clipboard image پین عکس کلیپ', tag: 'Tool', noRestore: true, run: async () => { if (!(await window.qazi.pinClip())) showHud('pinshot', 'No image on clipboard', '', 2000, 'faded'); } },
+    { id: 'qr', icon: 'qr', title: 'Scan QR Code', sub: 'Drag a box around a QR code (Ctrl+Alt+Q)', keys: 'qr scan barcode کیوآر اسکن کد', tag: 'Tool', noRestore: true, run: () => window.qazi.action('qr') },
+    { id: 'ocr', icon: 'scan', title: 'Grab Text (OCR)', sub: 'English & Persian screen text (Ctrl+Alt+T)', keys: 'ocr text grab متن خواندن', tag: 'Tool', noRestore: true, run: () => window.qazi.action('ocr') },
+    { id: 'power', icon: 'power', title: st.power.active ? 'Manage Shutdown Timer' : 'Shutdown / Sleep Timer', sub: st.power.active ? 'Active countdown — click to cancel' : 'Schedule PC shutdown, sleep or restart', keys: 'shutdown power timer sleep restart خاموش خاموشی خواب', tag: 'Power', tagCls: 'pwr', noRestore: true, run: () => { st.holdUntil = Date.now() + 5000; setStack(true, 'power'); } },
+    { id: 'rem', icon: 'cal', title: 'Set Shamsi / Qamari Reminder', sub: 'Pick exact date and time', keys: 'reminder shamsi qamari hijri date یادآور شمسی قمری تاریخ', tag: 'Date', tagCls: 'cal', noRestore: true, run: () => { st.remOpen = true; st.remEdit = null; st.holdUntil = Date.now() + 8000; setStack(true, 'notes'); } },
+    { id: 'shot', icon: 'shot', title: 'Screenshot', sub: 'Windows Snipping Tool', keys: 'screenshot snip اسکرین شات', tag: 'Tool', noRestore: true, run: () => window.qazi.action('screenshot') },
+    { id: 'beam', icon: 'phone', title: 'Phone Transfer (Beam)', sub: 'Send files & text with your phone', keys: 'beam phone qr wifi گوشی انتقال فایل', tag: 'Tool', noRestore: true, run: () => { st.holdUntil = Date.now() + 5000; setStack(true, 'beam'); } },
+    { id: 'mon', icon: 'pulse', title: 'System Monitor', sub: 'CPU, RAM, disk, GPU & network', keys: 'monitor cpu ram gpu network سیستم پردازنده رم', tag: 'Tool', noRestore: true, run: () => { st.holdUntil = Date.now() + 5000; setStack(true, 'mon'); } },
+    { id: 'vault', icon: 'key', title: 'Passwords (Vault)', sub: 'Search or generate passwords', keys: 'vault password key رمز پسورد', tag: 'Tool', noRestore: true, run: () => { st.holdUntil = Date.now() + 5000; setStack(true, 'vault'); } },
+    { id: 'clips', icon: 'clipboard', title: 'Clipboard History', sub: 'Recent text & images', keys: 'clipboard history clips کلیپ بورد کپی', tag: 'Tool', noRestore: true, run: () => { st.holdUntil = Date.now() + 5000; setStack(true, 'clips'); } },
+    { id: 'notes', icon: 'jot', title: 'Quick Notes', sub: 'Notes & reminders', keys: 'notes یادداشت', tag: 'Tool', noRestore: true, run: () => { st.holdUntil = Date.now() + 5000; setStack(true, 'notes'); } },
+    { id: 'toolbar', icon: 'branch', title: 'Customize Toolbar', sub: 'Drag & drop icons, branches and hidden items', keys: 'toolbar customize branch folder icons نوار ابزار شاخه کاستوم آیکون', tag: 'Prefs', noRestore: true, run: () => { setTab = 'toolbar'; st.holdUntil = Date.now() + 8000; setStack(true, 'settings'); } },
+    { id: 'settings', icon: 'gear', title: 'Settings', sub: 'Themes, alerts, shortcuts & toolbar', keys: 'settings preferences تنظیمات', tag: 'Prefs', noRestore: true, run: () => { st.holdUntil = Date.now() + 5000; setStack(true, 'settings'); } },
+    { id: 'lock', icon: 'lock', title: 'Lock PC', sub: 'Lock Windows screen now', keys: 'lock screen قفل سیستم', tag: 'Power', tagCls: 'pwr', noRestore: true, run: () => window.qazi.powerNow('lock') },
+    { id: 'sleepnow', icon: 'moon', title: 'Sleep PC Now', sub: 'Put computer to sleep immediately', keys: 'sleep suspend خواب الان', tag: 'Power', tagCls: 'pwr', noRestore: true, run: () => window.qazi.powerNow('sleep') },
+    { id: 'mute', icon: 'muted', title: st.mute ? 'Unmute Audio' : 'Mute Audio', sub: 'Toggle system mute', keys: 'mute unmute sound audio سایلنت بیصدا صدا', tag: 'Audio', run: () => window.qazi.toggleMute() },
+    { id: 'bin', icon: 'trash', title: 'Empty Recycle Bin', sub: 'Permanently empty Windows Recycle Bin', keys: 'empty recycle bin trash سطل زباله', tag: 'System', run: async () => { const ok = await window.qazi.powerNow('empty_bin'); showHud('trash', 'Recycle Bin', ok ? 'emptied' : 'already empty', 1900, ok ? 'green' : 'faded'); } },
+  ];
+  if (st.pinsCount > 0) {
+    ACTIONS.unshift({ id: 'closepins', icon: 'close', title: `Close All Pinned Screenshots (${st.pinsCount})`, sub: 'Dismiss every floating pin', keys: 'close pins clear بستن پین ها', tag: 'Pin', run: async () => { const n = await window.qazi.pinsCloseAll(); showHud('pinshot', 'Closed ' + n + ' pin' + (n === 1 ? '' : 's'), '', 1800, 'faded'); } });
+  }
+  const words = ql ? ql.split(/\s+/).filter(Boolean) : [];
+  for (const a of ACTIONS) {
+    if (!words.length) {
+      if (['pin', 'qr', 'power', 'rem', 'ocr', 'toolbar', 'lock'].includes(a.id)) push(a);
+    } else {
+      const hay = (a.title + ' ' + a.sub + ' ' + a.keys).toLowerCase();
+      if (words.every((w) => hay.includes(w))) push(a);
+    }
+  }
+
+  // 9. Unified search across Notes, Clips, Vault when query >= 2 chars
+  if (ql.length >= 2) {
+    for (const n of st.notes) {
+      if (out.length >= 14) break;
+      if (C.faDigits(n.text).toLowerCase().includes(ql)) {
+        push({ icon: n.remind ? 'bell' : 'jot', title: n.text.replace(/\s+/g, ' '), sub: n.remind ? fmtWhen(n.remind) : 'Copy note', tag: 'Note', run: () => { window.qazi.copy(n.text); flash('Note copied'); } });
+      }
+    }
+    for (const c of st.clips) {
+      if (out.length >= 16) break;
+      if (c.kind === 'text' && C.faDigits(c.preview).toLowerCase().includes(ql)) {
+        push({ icon: 'clipboard', title: c.preview, sub: 'Copy from history', tag: 'Clip', run: () => { window.qazi.clipCopy(c.id); flash('Copied — paste with Ctrl+V'); } });
+      }
+    }
+    for (const v of (st.vault.items || [])) {
+      if (out.length >= 18) break;
+      if (((v.site || '') + ' ' + (v.user || '')).toLowerCase().includes(ql)) {
+        push({ icon: 'key', title: v.site || 'Untitled', sub: (v.user ? v.user + ' · ' : '') + 'Copy password (30s)', tag: 'Vault', run: () => { window.qazi.vaultCopy(v.id, 'pass'); flash('Password copied — clears in 30s'); } });
+      }
+    }
+  }
+  return out.slice(0, 12);
+}
+function updateCmd() {
+  st.cmdList = buildCmdList(st.cmdQ);
+  st.cmdSel = clamp(st.cmdSel, 0, Math.max(0, st.cmdList.length - 1));
+  const top = st.cmdList[0];
+  $('#in-hint').textContent = top && top.hint ? top.hint : '↵';
+  if (st.stackOpen && st.stackKind === 'cmd') renderStack();
+}
+function markCmdSel() {
+  $$('#stack-list .row.cmd').forEach((r, i) => {
+    r.classList.toggle('sel', i === st.cmdSel);
+    if (i === st.cmdSel) r.scrollIntoView({ block: 'nearest' });
+  });
+}
+function runCmdItem(item) {
+  closeCmd(!item.noRestore);
+  try { item.run(); } catch { /* ignore */ }
+}
+function renderCmd() {
+  $('#stack-clear').classList.add('hidden');
+  if (!st.cmdList.length) {
+    const e = document.createElement('div'); e.className = 'row empty wide';
+    e.textContent = 'Try “shutdown 30m”, “150*1.09”, “15 رمضان”, or “pin”';
+    stackList.appendChild(e); return;
+  }
+  st.cmdList.forEach((it, i) => {
+    const row = document.createElement('div');
+    row.className = 'row cmd' + (i === st.cmdSel ? ' sel' : '');
+    row.style.setProperty('--i', Math.min(i, 6));
+    const ic = document.createElement('div'); ic.className = 'ic plain'; ic.innerHTML = svg(it.icon || 'cmd');
+    const box = document.createElement('span'); box.className = 'mqbox'; box.dir = 'auto';
+    const mq = document.createElement('span'); mq.className = 'mq';
+    const b = document.createElement('b'); b.textContent = it.title; mq.appendChild(b);
+    if (it.sub) mq.appendChild(document.createTextNode(it.sub));
+    box.appendChild(mq);
+    row.append(ic, box);
+    if (it.tag) {
+      const tg = document.createElement('span'); tg.className = 'cmd-tag' + (it.tagCls ? ' ' + it.tagCls : '');
+      tg.textContent = it.tag; row.appendChild(tg);
+    }
+    row.addEventListener('mouseenter', () => { st.cmdSel = i; markCmdSel(); startMarquee(box); });
+    row.addEventListener('mouseleave', () => stopMarquee(box));
+    row.addEventListener('click', () => runCmdItem(it));
+    stackList.appendChild(row);
+  });
+}
+
+// ------------------------------------------------------------ quick notes & Shamsi / Qamari / Gregorian reminders
+// Jot a line and it is kept. Supports relative times ("in 20m", "۱۰ دقیقه دیگه") AND specific Shamsi, Qamari,
+// or Gregorian dates ("۲۰ دی ساعت ۱۸:۳۰", "۱۵ رمضان ۱۷:۱۵", "1448/08/15 قمری ساعت 9", "2026-12-25 14:00").
+const faDigits = C.faDigits;
+const parseReminder = (raw) => C.parseReminder(raw);
 const fmtWhen = (ts) => {
-  const d = new Date(ts), left = ts - Date.now();
+  const d = new Date(ts), now = new Date(), left = ts - now.getTime();
   if (left > 0 && left < 3600000) return 'in ' + Math.max(1, Math.round(left / 60000)) + 'm';
-  const day = d.toDateString() === new Date().toDateString() ? '' : fWeek.format(d) + ' ';
-  return day + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  const hm = pad(d.getHours()) + ':' + pad(d.getMinutes());
+  if (d.toDateString() === now.toDateString()) return hm;
+  if (left > 0 && left < 5 * 86400000) return fWeek.format(d) + ' ' + hm;
+  if (st.calendar === 'qamari') {
+    const [, qm, qd] = C.dateToCal(d, 'qamari');
+    return `${qd} ${C.QAMARI_FA[qm - 1]} ${hm}`;
+  }
+  if (st.calendar === 'shamsi' || st.calendar === 'shamsi-fa' || st.calendar === 'both') {
+    const [, sm, sd] = C.dateToCal(d, 'shamsi');
+    return `${sd} ${C.SHAMSI_FA[sm - 1]} ${hm}`;
+  }
+  return fGreg.format(d) + ' ' + hm;
 };
 function setNotes(list) {
   st.notes = Array.isArray(list) ? list : [];
-  if (st.stackOpen && st.stackKind === 'notes') { const y = stackList.scrollTop; renderStack(); stackList.scrollTop = y; }
+  if (st.stackOpen && st.stackKind === 'notes' && !st.remOpen) { const y = stackList.scrollTop; renderStack(); stackList.scrollTop = y; }
 }
 window.qazi.onNotes(setNotes);
 window.qazi.notesGet().then(setNotes);
 async function quickNote(edit) {
+  st.remOpen = false;
   setStack(true, 'notes');
-  const v = await ask({ icon: 'jot', placeholder: 'Jot it down…  “call Ali in 20m” reminds you', value: edit ? edit.text : '', hint: '↵' });
+  const v = await ask({ icon: 'jot', placeholder: 'Jot…  “۲۰ دی ساعت ۱۸” · “۱۵ رمضان ۱۷:۳۰” · “in 20m”', value: edit ? edit.text : '', hint: '↵' });
   if (v === null || !v.trim()) return;
   const r = parseReminder(v);
   setNotes(await window.qazi.noteSave(edit ? edit.id : null, r.text, r.at));
   setStack(false);
-  showHud(r.at ? 'bell' : 'jot', r.at ? 'Reminder ' + fmtWhen(r.at) : 'Noted', r.text, 2000, 'pop');
+  showHud(r.at ? 'bell' : 'jot', r.at ? 'Reminder ' + fmtWhen(r.at) : 'Noted', r.text, 2200, 'pop');
   emote('happy', 1200);
+}
+function notesHead() {
+  if (stackHead.dataset.kind === 'notes') return;
+  stackHead.dataset.kind = 'notes'; stackHead.textContent = ''; stackHead.classList.add('on');
+  const btn = (icon, label, title, fn) => {
+    const b = document.createElement('button'); b.className = 'pillbtn'; b.title = title;
+    b.innerHTML = svg(icon) + (label ? `<span>${label}</span>` : ''); b.addEventListener('click', fn); return b;
+  };
+  const qn = btn('plus', 'Quick note', 'Type a quick note or natural reminder (Ctrl+Alt+N)', () => quickNote());
+  const dp = btn('cal', 'شمسی / قمری', 'Set reminder with exact Shamsi, Qamari or Gregorian date & time', () => {
+    st.remEdit = null; st.remOpen = !st.remOpen; renderStack();
+  });
+  dp.id = 'n-rem-btn';
+  const sp = document.createElement('span'); sp.style.flex = '1';
+  const x = btn('close', '', 'Close notes', () => setStack(false)); x.classList.add('round');
+  stackHead.append(qn, dp, sp, x);
+}
+function renderRemPicker() {
+  const edit = st.remEdit;
+  const baseDate = edit && edit.remind ? new Date(edit.remind) : new Date(Date.now() + 3600000);
+  let cal = st.remCal || 'shamsi';
+  let [cy, cm, cd] = C.dateToCal(baseDate, cal);
+  let hh = baseDate.getHours(), mm = baseDate.getMinutes();
+
+  const card = document.createElement('div'); card.className = 'rem-card';
+  const top = document.createElement('div'); top.className = 'rem-top';
+  const ttl = document.createElement('b'); ttl.innerHTML = svg('cal') + (edit ? 'Edit Reminder' : 'Date & Time Reminder');
+  const seg = document.createElement('div'); seg.className = 'seg';
+  const calDefs = [['shamsi', 'شمسی'], ['qamari', 'قمری'], ['gregorian', 'میلادی']];
+
+  const inp = document.createElement('input'); inp.className = 'rem-in'; inp.type = 'text'; inp.dir = 'auto';
+  inp.placeholder = 'متن یادآور… (مثلاً قرار دکتر / جلسه)'; inp.value = edit ? edit.text : '';
+
+  const dateRow = document.createElement('div'); dateRow.className = 'rem-row';
+  const inY = document.createElement('input'); inY.className = 'rem-y'; inY.type = 'number'; inY.title = 'Year';
+  const inM = document.createElement('select'); inM.className = 'rem-m'; inM.title = 'Month';
+  const inD = document.createElement('input'); inD.className = 'rem-d'; inD.type = 'number'; inD.min = 1; inD.title = 'Day';
+  dateRow.append(inY, inM, inD);
+
+  const timeRow = document.createElement('div'); timeRow.className = 'rem-row';
+  const inH = document.createElement('input'); inH.className = 'rem-t'; inH.type = 'number'; inH.min = 0; inH.max = 23; inH.title = 'Hour';
+  const col = document.createElement('span'); col.className = 'dim'; col.textContent = ':';
+  const inMin = document.createElement('input'); inMin.className = 'rem-t'; inMin.type = 'number'; inMin.min = 0; inMin.max = 59; inMin.title = 'Minute';
+  for (const el of [inp, inY, inD, inH, inMin]) {
+    el.addEventListener('pointerdown', () => holdKeys(() => el.focus()));
+    el.addEventListener('focus', () => holdKeys());
+  }
+  inM.addEventListener('pointerdown', () => holdKeys());
+  inM.addEventListener('focus', () => holdKeys());
+  const qtimes = document.createElement('div'); qtimes.className = 'rem-qtimes';
+  for (const [h, m] of [[9, 0], [12, 0], [18, 0], [21, 0]]) {
+    const qb = document.createElement('button'); qb.textContent = pad(h) + ':' + pad(m);
+    qb.addEventListener('click', () => { hh = h; mm = m; inH.value = pad(h); inMin.value = pad(m); syncPrev(); });
+    qtimes.appendChild(qb);
+  }
+  timeRow.append(inH, col, inMin, qtimes);
+
+  const prev = document.createElement('div'); prev.className = 'rem-preview';
+  const acts = document.createElement('div'); acts.className = 'rem-acts';
+  const cancelBtn = document.createElement('button'); cancelBtn.textContent = 'Cancel';
+  cancelBtn.addEventListener('click', () => { st.remOpen = false; st.remEdit = null; releaseKeys(true); renderStack(); });
+  const saveBtn = document.createElement('button'); saveBtn.className = 'main'; saveBtn.textContent = 'Save Reminder';
+
+  function fillMonths() {
+    inM.textContent = '';
+    const list = cal === 'shamsi' ? C.SHAMSI_FA : cal === 'qamari' ? C.QAMARI_FA : C.GREG_EN;
+    list.forEach((name, idx) => {
+      const o = document.createElement('option'); o.value = String(idx + 1); o.textContent = `${idx + 1} · ${name}`;
+      inM.appendChild(o);
+    });
+  }
+  function syncInputs() {
+    fillMonths();
+    inY.value = String(cy); inM.value = String(cm);
+    const maxD = C.monthLen(cal, cy, cm);
+    cd = clamp(cd, 1, maxD);
+    inD.max = String(maxD); inD.value = String(cd);
+    inH.value = pad(hh); inMin.value = pad(mm);
+    syncPrev();
+  }
+  function currentDate() {
+    const y = parseInt(inY.value, 10) || cy;
+    const m = clamp(parseInt(inM.value, 10) || cm, 1, 12);
+    const maxD = C.monthLen(cal, y, m);
+    const d = clamp(parseInt(inD.value, 10) || cd, 1, maxD);
+    const h = clamp(parseInt(inH.value, 10) || 0, 0, 23);
+    const mi = clamp(parseInt(inMin.value, 10) || 0, 0, 59);
+    cy = y; cm = m; cd = d; hh = h; mm = mi;
+    inD.max = String(maxD);
+    return C.calToDate(cal, y, m, d, h, mi);
+  }
+  function syncPrev() {
+    const dt = currentDate();
+    const [sy, sm, sd] = C.dateToCal(dt, 'shamsi');
+    const [qy, qm, qd] = C.dateToCal(dt, 'qamari');
+    const past = dt.getTime() <= Date.now();
+    prev.classList.toggle('bad', past);
+    const gStr = `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`;
+    const sStr = `${sd} ${C.SHAMSI_FA[sm - 1]} ${sy}`;
+    const qStr = `${qd} ${C.QAMARI_FA[qm - 1]} ${qy}`;
+    prev.textContent = past
+      ? `زمان انتخاب‌شده گذشته است (${sStr} · ${pad(hh)}:${pad(mm)})`
+      : `شمسی: ${sStr}  ·  قمری: ${qStr}  ·  ${gStr} ${pad(hh)}:${pad(mm)}`;
+  }
+
+  for (const [id, label] of calDefs) {
+    const b = document.createElement('button'); b.textContent = label; if (cal === id) b.className = 'on';
+    b.addEventListener('click', () => {
+      if (cal === id) return;
+      const dt = currentDate();
+      cal = id; st.remCal = id;
+      [cy, cm, cd] = C.dateToCal(dt, cal);
+      seg.querySelectorAll('button').forEach((x, idx) => x.classList.toggle('on', calDefs[idx][0] === cal));
+      syncInputs();
+    });
+    seg.appendChild(b);
+  }
+  for (const el of [inY, inM, inD, inH, inMin]) el.addEventListener('input', syncPrev);
+  inM.addEventListener('change', syncPrev);
+
+  const commit = async () => {
+    const text = inp.value.trim();
+    if (!text) { inp.focus(); return; }
+    const dt = currentDate();
+    if (dt.getTime() <= Date.now()) { syncPrev(); return; }
+    setNotes(await window.qazi.noteSave(edit ? edit.id : null, text, dt.getTime()));
+    st.remOpen = false; st.remEdit = null; releaseKeys(true);
+    setStack(false);
+    showHud('bell', 'Reminder ' + fmtWhen(dt.getTime()), text, 2400, 'green pop');
+    emote('happy', 1200);
+  };
+  saveBtn.addEventListener('click', commit);
+  for (const el of [inp, inY, inD, inH, inMin]) {
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); commit(); }
+      else if (e.key === 'Escape') { st.remOpen = false; st.remEdit = null; releaseKeys(true); renderStack(); }
+    });
+  }
+
+  top.append(ttl, seg);
+  acts.append(cancelBtn, saveBtn);
+  card.append(top, inp, dateRow, timeRow, prev, acts);
+  syncInputs();
+  stackList.appendChild(card);
+  setTimeout(() => { if (inp.isConnected) holdKeys(() => inp.focus()); }, 40);
 }
 function renderNotes() {
   $('#stack-clear').classList.add('hidden');
+  notesHead();
+  if (st.remOpen) {
+    renderRemPicker();
+    return;
+  }
   if (!st.notes.length) {
-    const e = document.createElement('div'); e.className = 'row empty wide'; e.textContent = 'Nothing noted yet — type and press Enter';
+    const e = document.createElement('div'); e.className = 'row empty wide'; e.textContent = 'Nothing noted yet — click Quick note or شمسی / قمری';
     stackList.appendChild(e); return;
   }
   st.notes.forEach((n, i) => {
-    const row = document.createElement('div'); row.className = 'row clip note' + (n.pinned ? ' pinned' : '') + (n.remind && n.fired ? ' done' : ''); row.style.setProperty('--i', Math.min(i, 6));
-    row.title = 'Click to copy — double-click to edit';
+    const row = document.createElement('div'); row.className = 'row clip note' + (n.pinned ? ' pinned' : '') + (n.remind && n.fired ? ' done' : ''); row.dataset.id = n.id; row.style.setProperty('--i', Math.min(i, 6));
+    row.title = 'Click to copy — double-click to edit · Right-click for more';
     const pin = document.createElement('button'); pin.className = 'pin'; pin.title = n.pinned ? 'Unpin' : 'Pin on top'; pin.innerHTML = svg(n.pinned ? 'pinned' : 'pin');
     const box = document.createElement('span'); box.className = 'mqbox'; box.dir = 'auto';
     const mq = document.createElement('span'); mq.className = 'mq'; mq.textContent = n.text.replace(/\s+/g, ' ');
     box.appendChild(mq);
     row.append(pin, box);
     if (n.remind) {
-      const chip = document.createElement('span'); chip.className = 'chip' + (n.fired ? ' off' : ''); chip.innerHTML = svg('bell') + fmtWhen(n.remind);
-      chip.title = n.fired ? 'Reminded' : 'Reminder at ' + new Date(n.remind).toLocaleString();
+      const chip = document.createElement('button'); chip.className = 'chip' + (n.fired ? ' off' : ''); chip.innerHTML = svg('bell') + fmtWhen(n.remind);
+      const dt = new Date(n.remind);
+      const [sy, sm, sd] = C.dateToCal(dt, 'shamsi');
+      const [qy, qm, qd] = C.dateToCal(dt, 'qamari');
+      chip.title = (n.fired ? 'Reminded · ' : 'Click to reschedule · ') + `${sd} ${C.SHAMSI_FA[sm - 1]} ${sy} · ${qd} ${C.QAMARI_FA[qm - 1]} ${qy} · ${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+      chip.addEventListener('click', (e) => { e.stopPropagation(); st.remEdit = n; st.remOpen = true; renderStack(); });
       row.appendChild(chip);
+    } else {
+      const cb = document.createElement('button'); cb.className = 'act'; cb.title = 'Set Shamsi / Qamari reminder'; cb.innerHTML = svg('cal');
+      cb.addEventListener('click', (e) => { e.stopPropagation(); st.remEdit = n; st.remOpen = true; renderStack(); });
+      row.appendChild(cb);
     }
     const tm = document.createElement('span'); tm.className = 'tm dim'; tm.textContent = rel(n.at);
     const x = document.createElement('button'); x.className = 'x'; x.title = 'Delete'; x.innerHTML = svg('close');
@@ -1646,7 +2805,7 @@ setInterval(() => {
 // The vault lives encrypted on the Rust side; the page only ever sees names, never the stored passwords.
 function setVault(v) {
   st.vault = v && Array.isArray(v.items) ? v : { items: [] };
-  if (st.stackOpen && st.stackKind === 'vault') { const y = stackList.scrollTop; renderStack(); stackList.scrollTop = y; }
+  if (st.stackOpen && st.stackKind === 'vault' && !st.vaultEdit) { const y = stackList.scrollTop; renderStack(); stackList.scrollTop = y; }
 }
 window.qazi.onVault(setVault);
 const BROWSERS = /\s[-–—]\s(Google Chrome|Mozilla Firefox|Microsoft​? ?Edge|Brave|Opera|Vivaldi|Firefox|Chromium|Arc)[^-–—]*$/i;
@@ -1704,14 +2863,91 @@ async function saveLogin(pass, generated) {
   showHud('key', 'Saved', name + (ok ? '' : ' · the name could not be changed') + (generated ? ' · password is on your clipboard' : ''), 2600, ok ? 'green pop' : 'faded');
   emote('happy', 1200);
 }
-// rename an entry / fix its username (the password stays)
+// Edit all 3 fields of a saved login (Website / App, Username / Email, and Password) in one inline card
 async function editLogin(v) {
-  const site = await ask({ icon: 'key', placeholder: 'Site or app', value: v.site, hint: '1/2', keep: true, stay: true });
-  if (site === null) return;
-  const user = await ask({ icon: 'user', placeholder: 'Email or username', value: v.user, hint: '2/2', stay: true });
-  if (user === null) return;
-  const ok = await window.qazi.vaultEdit(v.id, site, user);
-  showHud('key', ok ? 'Updated' : 'Could not update', site.trim() || 'Untitled', 2000, ok ? 'green' : 'faded');
+  const curPass = (await window.qazi.vaultReveal(v.id)) || '';
+  st.vaultEdit = { id: v.id, site: v.site || '', user: v.user || '', pass: curPass };
+  if (!(st.stackOpen && st.stackKind === 'vault')) setStack(true, 'vault');
+  else renderStack();
+}
+function renderVaultEdit() {
+  const ed = st.vaultEdit;
+  if (!ed) return;
+  const card = document.createElement('div'); card.className = 'vault-edit-card';
+  const head = document.createElement('div'); head.className = 've-head';
+  const ttl = document.createElement('b'); ttl.innerHTML = svg('edit') + 'Edit Login (Site · User · Password)';
+  const x = document.createElement('button'); x.className = 'ib small'; x.title = 'Cancel (Esc)'; x.innerHTML = svg('close');
+  const closeEd = () => { st.vaultEdit = null; releaseKeys(true); renderStack(); };
+  x.addEventListener('click', closeEd);
+  head.append(ttl, x);
+
+  const mkField = (label, val, ph, opts) => {
+    const f = document.createElement('div'); f.className = 've-field';
+    const l = document.createElement('label'); l.textContent = label;
+    const row = document.createElement('div'); row.className = 've-inrow';
+    const inp = document.createElement('input');
+    inp.type = (opts && opts.type) || 'text';
+    inp.className = (opts && opts.cls) || '';
+    inp.spellcheck = false; inp.autocomplete = 'off'; inp.dir = (opts && opts.dir) || 'auto';
+    inp.placeholder = ph || ''; inp.value = val || '';
+    inp.addEventListener('pointerdown', () => holdKeys(() => inp.focus()));
+    inp.addEventListener('focus', () => holdKeys());
+    row.appendChild(inp);
+    f.append(l, row);
+    return { f, row, inp };
+  };
+
+  const fSite = mkField('Website / App', ed.site, 'e.g. GitHub, Gmail…');
+  const fUser = mkField('Username / Email', ed.user, 'name@example.com', { dir: 'ltr' });
+  const fPass = mkField('Password', ed.pass, 'Enter password', { type: 'password', cls: 'mono', dir: 'ltr' });
+
+  let shown = false;
+  const eyeBtn = document.createElement('button'); eyeBtn.className = 've-btn'; eyeBtn.title = 'Show / hide password'; eyeBtn.innerHTML = svg('eye');
+  eyeBtn.addEventListener('click', () => {
+    shown = !shown;
+    fPass.inp.type = shown ? 'text' : 'password';
+    eyeBtn.classList.toggle('on', shown);
+    eyeBtn.innerHTML = svg(shown ? 'eyeoff' : 'eye');
+  });
+  const genBtn = document.createElement('button'); genBtn.className = 've-btn'; genBtn.title = 'Generate strong password'; genBtn.innerHTML = svg('bolt');
+  genBtn.addEventListener('click', async () => {
+    const p = await window.qazi.vaultGenerate(st.gen.len, st.gen.symbols);
+    if (p) {
+      fPass.inp.value = p;
+      shown = true; fPass.inp.type = 'text'; eyeBtn.classList.add('on'); eyeBtn.innerHTML = svg('eyeoff');
+      flash('New password generated');
+    }
+  });
+  fPass.row.append(eyeBtn, genBtn);
+
+  const acts = document.createElement('div'); acts.className = 've-acts';
+  const cancelBtn = document.createElement('button'); cancelBtn.textContent = 'Cancel';
+  cancelBtn.addEventListener('click', closeEd);
+  const saveBtn = document.createElement('button'); saveBtn.className = 'main'; saveBtn.textContent = 'Save Changes';
+
+  const commit = async () => {
+    const site = fSite.inp.value.trim() || 'Untitled';
+    const user = fUser.inp.value.trim();
+    const pass = fPass.inp.value;
+    if (!pass) { fPass.inp.focus(); flash('Password cannot be empty'); return; }
+    const ok = await window.qazi.vaultEdit(ed.id, site, user, pass);
+    st.vaultEdit = null;
+    releaseKeys(true);
+    renderStack();
+    showHud('key', ok ? 'Updated' : 'Could not update', site, 2200, ok ? 'green pop' : 'faded');
+  };
+  saveBtn.addEventListener('click', commit);
+  for (const inp of [fSite.inp, fUser.inp, fPass.inp]) {
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); commit(); }
+      else if (e.key === 'Escape') { e.preventDefault(); closeEd(); }
+    });
+  }
+
+  acts.append(cancelBtn, saveBtn);
+  card.append(head, fSite.f, fUser.f, fPass.f, acts);
+  stackList.appendChild(card);
+  setTimeout(() => { if (fSite.inp.isConnected) holdKeys(() => { fSite.inp.focus(); fSite.inp.select(); }); }, 40);
 }
 // The list stays open while you go back and forth to the page you are signing in to. A search box on top
 // narrows it; Enter copies the password of the highlighted row, Shift+Enter its username, Esc clears / closes.
@@ -1752,7 +2988,7 @@ function vaultHead() {
   box.appendChild(q);
   box.addEventListener('pointerdown', () => { holdKeys(() => q.focus()); markSel(); });
   q.addEventListener('focus', () => { holdKeys(); markSel(); });
-  q.addEventListener('input', () => { st.vaultQ = q.value; st.vaultSel = 0; renderStack(); stackList.scrollTop = 0; });
+  q.addEventListener('input', () => { st.vaultQ = q.value; st.vaultSel = 0; if (st.vaultEdit) st.vaultEdit = null; renderStack(); stackList.scrollTop = 0; });
   q.addEventListener('keydown', (e) => {
     const list = vaultFound();
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -1778,6 +3014,10 @@ function vaultHead() {
 function renderVault() {
   $('#stack-clear').classList.add('hidden');
   vaultHead();
+  if (st.vaultEdit) {
+    renderVaultEdit();
+    return;
+  }
   const note = (text) => { const e = document.createElement('div'); e.className = 'row empty wide'; e.textContent = text; stackList.appendChild(e); };
   if (st.vault.locked) note('Saved passwords could not be opened on this account');
   const list = vaultFound();
@@ -1788,7 +3028,7 @@ function renderVault() {
   list.forEach((v, i) => {
     const row = document.createElement('div'); row.className = 'row vault' + (showSel && i === st.vaultSel ? ' sel' : ''); row.style.setProperty('--i', Math.min(i + 1, 6));
     row.dataset.id = v.id;
-    row.title = 'Click to copy the password (it leaves the clipboard after 30 seconds)';
+    row.title = 'Click to copy the password (30s) · Right-click for more';
     const ic = document.createElement('div'); ic.className = 'ic'; ic.textContent = (v.site || '•').trim().charAt(0).toUpperCase();
     const box = document.createElement('span'); box.className = 'mqbox'; box.dir = 'auto';
     const mq = document.createElement('span'); mq.className = 'mq'; const b = document.createElement('b'); b.textContent = v.site || 'Untitled'; mq.appendChild(b);
@@ -1797,7 +3037,7 @@ function renderVault() {
     const cu = document.createElement('button'); cu.className = 'act user'; cu.title = 'Copy the email / username'; cu.innerHTML = svg('user');
     const cp = document.createElement('button'); cp.className = 'act pass'; cp.title = 'Copy the password'; cp.innerHTML = svg('key');
     const ey = document.createElement('button'); ey.className = 'act'; ey.title = 'Show the password for a moment'; ey.innerHTML = svg('eye');
-    const ed = document.createElement('button'); ed.className = 'act'; ed.title = 'Rename / change the username'; ed.innerHTML = svg('edit');
+    const ed = document.createElement('button'); ed.className = 'act'; ed.title = 'Edit site, username & password'; ed.innerHTML = svg('edit');
     const x = document.createElement('button'); x.className = 'x show'; x.title = 'Delete'; x.innerHTML = svg('close');
     row.append(ic, box, who);
     if (v.user) row.appendChild(cu);
@@ -1832,8 +3072,7 @@ const beam = { info: null, peer: false, jobs: [], fresh: false, doneUntil: 0, do
 // Closing the card does not hang up: while the phone's page is open the link stays (a green dot on the phone
 // button says so), files keep arriving, and opening the card again shows the same code. It ends when the phone
 // leaves, or with "Disconnect".
-const beamDot = document.createElement('i'); beamDot.className = 'badge dot'; $('#t-beam').appendChild(beamDot);
-function beamLink(on) { beam.peer = on; beamDot.classList.toggle('on', on); $('#t-beam').title = on ? 'Phone connected — click to open' : 'Send to phone / get from phone'; }
+function beamLink(on) { beam.peer = on; syncToolStates(); }
 let beamTry = 0;
 function beamOpen() {
   beam.info = null; beam.fresh = true; beam.doneUntil = 0;
@@ -2088,22 +3327,137 @@ function renderSpeedo() {
   });
 }
 
-// ------------------------------------------------------------ settings, as rows under the pill
+// ------------------------------------------------------------ Shutdown / Sleep / Restart Timer
+function applyPower(p) {
+  if (!p) return;
+  const was = st.power.active;
+  st.power.active = !!p.active;
+  if (p.active) {
+    st.power.action = p.action || 'shutdown';
+    st.power.leftMs = Number(p.leftMs) || 0;
+    st.power.endMs = Number(p.endMs) || (Date.now() + st.power.leftMs);
+    st.power.totalMs = Number(p.totalMs) || st.power.leftMs;
+  } else {
+    st.power.leftMs = 0; st.power.endMs = 0;
+  }
+  paintIdlePower();
+  if (was !== st.power.active) syncToolStates();
+  if (st.stackOpen && st.stackKind === 'power') {
+    const big = $('.pwr-live-box .big');
+    if (st.power.active && big) {
+      big.textContent = mmss(Math.max(0, st.power.endMs - Date.now()));
+    } else {
+      renderStack();
+    }
+  }
+  render();
+}
+window.qazi.onPower(applyPower);
+window.qazi.onPowerWarn((w) => {
+  const lbl = w.action === 'sleep' ? 'Sleeping' : w.action === 'restart' ? 'Restarting' : 'Shutting down';
+  beep();
+  showNotif({ app: 'Power Timer', title: lbl + ' in 1 minute', body: 'Click here to cancel immediately', action: 'power-cancel', long: true });
+});
+function renderPower() {
+  $('#stack-clear').classList.add('hidden');
+  const card = document.createElement('div'); card.className = 'pwr-card';
+  const top = document.createElement('div'); top.className = 'pwr-top';
+  const h = document.createElement('b'); h.innerHTML = svg('power') + 'Power Timer';
+  const actDefs = [['shutdown', 'Shutdown'], ['sleep', 'Sleep'], ['restart', 'Restart']];
+
+  if (st.power.active) {
+    const x = document.createElement('button'); x.className = 'ib small'; x.innerHTML = svg('close'); x.title = 'Close';
+    x.addEventListener('click', () => setStack(false));
+    top.append(h, x);
+    const live = document.createElement('div'); live.className = 'pwr-live-box';
+    const left = Math.max(0, st.power.endMs - Date.now());
+    const big = document.createElement('span'); big.className = 'big'; big.textContent = mmss(left);
+    const meta = document.createElement('div'); meta.className = 'meta';
+    const lbl = st.power.action === 'sleep' ? 'PC will sleep' : st.power.action === 'restart' ? 'PC will restart' : 'PC will shut down';
+    const endDt = new Date(st.power.endMs);
+    meta.innerHTML = `<b>${lbl}</b><span>at ${pad(endDt.getHours())}:${pad(endDt.getMinutes())} · auto-warns at 1m</span>`;
+    live.append(big, meta);
+    const btns = document.createElement('div'); btns.className = 'pwr-btns';
+    const add = (mins) => {
+      const b = document.createElement('button'); b.textContent = '+' + mins + 'm';
+      b.addEventListener('click', () => {
+        const nextSecs = Math.max(10, Math.round((st.power.endMs - Date.now()) / 1000) + mins * 60);
+        window.qazi.powerSchedule(st.power.action, nextSecs).then(applyPower);
+      });
+      return b;
+    };
+    const stop = document.createElement('button'); stop.className = 'stop'; stop.textContent = 'Cancel';
+    stop.addEventListener('click', () => window.qazi.powerCancel().then((r) => { applyPower(r); flash('Power timer cancelled'); }));
+    btns.append(add(10), add(30), stop);
+    card.append(top, live, btns);
+    stackList.appendChild(card);
+    return;
+  }
+
+  const seg = document.createElement('div'); seg.className = 'seg';
+  for (const [id, label] of actDefs) {
+    const bt = document.createElement('button'); bt.textContent = label; if (st.power.chosen === id) bt.className = 'on';
+    bt.addEventListener('click', () => { st.power.chosen = id; renderStack(); });
+    seg.appendChild(bt);
+  }
+  top.append(h, seg);
+
+  const presets = document.createElement('div'); presets.className = 'pwr-presets';
+  for (const m of [15, 30, 45, 60, 120]) {
+    const bt = document.createElement('button'); bt.textContent = m >= 60 ? (m / 60) + 'h' : m + 'm';
+    if (st.power.mins === m) bt.className = 'on';
+    bt.addEventListener('click', () => { st.power.mins = m; renderStack(); });
+    presets.appendChild(bt);
+  }
+
+  const custom = document.createElement('div'); custom.className = 'pwr-custom';
+  const mk = (icon, d) => {
+    const bt = document.createElement('button'); bt.className = 'ib small'; bt.innerHTML = svg(icon);
+    bt.addEventListener('click', () => {
+      const step = (d > 0 ? st.power.mins >= 30 : st.power.mins > 30) ? 10 : 5;
+      st.power.mins = clamp(st.power.mins + d * step, 1, 720);
+      renderStack();
+    });
+    return bt;
+  };
+  const num = document.createElement('span'); num.className = 'num';
+  const hrs = Math.floor(st.power.mins / 60), remM = st.power.mins % 60;
+  num.textContent = hrs ? (hrs + 'h' + (remM ? ' ' + remM + 'm' : '')) : (st.power.mins + ' min');
+  const at = document.createElement('span'); at.className = 'at';
+  at.textContent = 'at ' + fmtClockAt(st.power.mins * 60);
+  custom.append(mk('minus', -1), num, mk('plus', 1), at);
+
+  const go = document.createElement('button'); go.className = 'pwr-go';
+  const actLabel = st.power.chosen === 'sleep' ? 'Sleep' : st.power.chosen === 'restart' ? 'Restart' : 'Shutdown';
+  go.innerHTML = svg('power') + `<span>Start ${actLabel} (${num.textContent})</span>`;
+  go.addEventListener('click', () => {
+    window.qazi.powerSchedule(st.power.chosen, st.power.mins * 60).then((r) => {
+      applyPower(r);
+      showHud('power', actLabel + ' scheduled', 'at ' + fmtClockAt(st.power.mins * 60), 2200, 'red pop');
+    });
+  });
+  card.append(top, presets, custom, go);
+  stackList.appendChild(card);
+}
+
+// ------------------------------------------------------------ settings & drag-and-drop toolbar customizer
 // Settings open as one panel under the pill: sections on the left, the chosen section's options on the right.
 const SETTINGS = {
   autoStart: ['toggle', 'Start with Windows'],
   autoUpdate: ['toggle', 'Update automatically', 'Installs when you step away'],
-  noteHotkey: ['toggle', 'Keyboard shortcuts', 'Ctrl+Alt+N note · Ctrl+Alt+T text grab'],
+  noteHotkey: ['toggle', 'Keyboard shortcuts', 'Ctrl+Alt + Space / N / T / P / Q'],
   tour: ['button', 'What Peeky can do', '', 'Show me'],
   skin: ['swatch', 'Theme', '', ['black', 'nebula', 'crystal', 'ember', 'reactor', 'venom', 'aurora', 'neon']],        // cloud, water, lava and ice are parked until they are finished
+  iconSize: ['seg', 'Icon size', '', [['normal', 'Normal'], ['large', 'Large']]],
   musicReact: ['toggle', 'Theme moves with music'],
   visuals: ['toggle', 'Night sky with music', 'On the black theme'],
   face: ['seg', 'Resting pill shows', '', [['eyes', 'Eyes'], ['clock', 'Clock']]],
-  calendar: ['seg', 'Date', '', [['gregorian', 'Greg.'], ['shamsi', 'Shamsi'], ['shamsi-fa', 'شمسی'], ['both', 'Both']]],
+  calendar: ['seg', 'Date', '', [['gregorian', 'Greg.'], ['shamsi', 'Shamsi'], ['shamsi-fa', 'شمسی'], ['qamari', 'قمری'], ['both', 'Both']]],
   autoHide: ['toggle', 'Hide over windows', 'Tucks away while a window is underneath'],
   hideVideo: ['toggle', 'Stay out of videos', 'No player or alerts over a film or game'],
   notifSeconds: ['step', 'A notification stays for', '', 2, 10, 's'],
   dnd: ['button', "Windows' own banners", 'Turn them off so they do not show twice', 'Open'],
+  otpDetect: ['toggle', 'One-click OTP copy', 'Detects 2FA / verification codes in alerts'],
   deviceAlerts: ['toggle', 'Charger and Bluetooth'],
   downloadAlerts: ['toggle', 'Downloads', 'Progress and finished files'],
   netAlerts: ['toggle', 'Internet and VPN changes'],
@@ -2116,12 +3470,206 @@ const SETTINGS = {
 };
 const SETTINGS_TABS = [
   ['general', 'gear', 'General', ['autoStart', 'autoUpdate', 'noteHotkey', 'tour']],
-  ['look', 'drop', 'Look', ['skin', 'musicReact', 'visuals', 'face', 'calendar']],
+  ['toolbar', 'branch', 'Toolbar', []],
+  ['look', 'drop', 'Look', ['skin', 'iconSize', 'musicReact', 'visuals', 'face', 'calendar']],
   ['pill', 'eye', 'Behaviour', ['autoHide', 'hideVideo', 'notifSeconds', 'dnd']],
-  ['alerts', 'bell', 'Alerts', ['deviceAlerts', 'downloadAlerts', 'netAlerts', 'sensorDot', 'copyPreview']],
+  ['alerts', 'bell', 'Alerts', ['otpDetect', 'deviceAlerts', 'downloadAlerts', 'netAlerts', 'sensorDot', 'copyPreview']],
   ['tools', 'tray', 'Tools', ['shelf', 'clipHistory', 'smartCopy', 'beamDir']],
 ];
 let setTab = 'general';
+
+function saveToolbar(next) {
+  st.toolbar = C.normalizeToolbar(next);
+  window.qazi.setSetting('toolbar', st.toolbar);
+  renderToolbar();
+  if (st.stackOpen && st.stackKind === 'settings' && setTab === 'toolbar') {
+    const pane = $('.set-pane'), y = pane ? pane.scrollTop : 0;
+    renderStack();
+    const p2 = $('.set-pane'); if (p2) p2.scrollTop = y;
+  }
+}
+
+// Pointer-based drag-and-drop so it never clashes with File Shelf HTML5 drops
+let tbDrag = null;
+function startTbDrag(e, kind, id, icon, label, chipEl) {
+  if (e.button !== 0) return;
+  const sx = e.clientX, sy = e.clientY, pid = e.pointerId;
+  let active = false, ghost = null, lastTarget = null;
+
+  const clearMarks = () => {
+    $$('.tb-zone.over').forEach((z) => z.classList.remove('over'));
+    $$('.tb-chip.drop-before, .tb-chip.drop-after').forEach((c) => c.classList.remove('drop-before', 'drop-after'));
+  };
+  const hitTarget = (cx, cy) => {
+    const els = document.elementsFromPoint(cx, cy);
+    const zoneEl = els.find((el) => el.classList && el.classList.contains('tb-zone'));
+    if (!zoneEl) return null;
+    const zone = zoneEl.dataset.zone;
+    if (kind === 'branch' && zone !== 'bar') return null;
+    const chips = [...zoneEl.querySelectorAll(':scope > .tb-chip')];
+    let index = chips.length, markEl = null, markCls = '';
+    for (let i = 0; i < chips.length; i++) {
+      const r = chips[i].getBoundingClientRect();
+      if (cy < r.top - 2) { index = i; markEl = chips[i]; markCls = 'drop-before'; break; }
+      if (cy >= r.top - 2 && cy <= r.bottom + 2) {
+        if (cx < r.left + r.width / 2) { index = i; markEl = chips[i]; markCls = 'drop-before'; break; }
+        else { index = i + 1; markEl = chips[i]; markCls = 'drop-after'; }
+      }
+    }
+    return { zone, index, zoneEl, markEl, markCls };
+  };
+  const onMove = (ev) => {
+    if (!active) {
+      if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 4) return;
+      active = true; st.tbDragging = true; syncMouse();
+      try { chipEl.setPointerCapture(pid); } catch { /* ignore */ }
+      chipEl.classList.add('dragging');
+      ghost = document.createElement('div'); ghost.className = 'tb-ghost';
+      ghost.innerHTML = svg(icon) + '<span>' + label + '</span>';
+      document.body.appendChild(ghost);
+    }
+    ghost.style.left = ev.clientX + 'px';
+    ghost.style.top = ev.clientY + 'px';
+    clearMarks();
+    lastTarget = hitTarget(ev.clientX, ev.clientY);
+    if (lastTarget) {
+      lastTarget.zoneEl.classList.add('over');
+      if (lastTarget.markEl) lastTarget.markEl.classList.add(lastTarget.markCls);
+    }
+  };
+  const onUp = () => {
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onUp);
+    window.removeEventListener('pointercancel', onUp);
+    try { chipEl.releasePointerCapture(pid); } catch { /* ignore */ }
+    clearMarks();
+    if (ghost) ghost.remove();
+    chipEl.classList.remove('dragging');
+    tbDrag = null;
+    if (active) {
+      st.tbDragging = false;
+      st.holdUntil = Date.now() + 900;
+      if (lastTarget) {
+        const next = C.moveToolbarItem(st.toolbar, { kind, id }, { zone: lastTarget.zone, index: lastTarget.index });
+        saveToolbar(next);
+      }
+      syncMouse();
+    }
+  };
+  tbDrag = { kind, id };
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onUp);
+  window.addEventListener('pointercancel', onUp);
+}
+
+function renderToolbarEditor(pane, s) {
+  const ed = document.createElement('div'); ed.className = 'tb-ed';
+
+  // Top controls: Icon size + New branch + Reset
+  const topRow = document.createElement('div'); topRow.className = 'srow';
+  const lbl = document.createElement('div'); lbl.className = 'lbl';
+  lbl.innerHTML = '<b>Icon size</b><span>Drag chips below to reorder, branch, or hide</span>';
+  topRow.append(lbl, settingControl('iconSize', s));
+  ed.appendChild(topRow);
+
+  const mkChip = (kind, id, icon, label) => {
+    const ch = document.createElement('div');
+    ch.className = 'tb-chip' + (kind === 'branch' ? ' is-branch' : '');
+    ch.innerHTML = svg(icon) + '<span>' + label + '</span>';
+    ch.title = kind === 'branch' ? 'Drag to reorder this branch on the pill' : 'Drag to reorder, drop into a branch, or drag to Hidden';
+    ch.addEventListener('pointerdown', (e) => { e.preventDefault(); startTbDrag(e, kind, id, icon, label, ch); });
+    return ch;
+  };
+
+  // Zone 1: Main pill bar
+  const barSec = document.createElement('div');
+  barSec.innerHTML = '<div class="tb-sec-head"><b>Main pill bar</b><span>drag to reorder</span></div>';
+  const barZone = document.createElement('div'); barZone.className = 'tb-zone'; barZone.dataset.zone = 'bar'; barZone.dataset.empty = 'Drop icons here';
+  for (const entry of st.toolbar.bar) {
+    if (typeof entry === 'string') {
+      const t = C.TOOL_MAP[entry]; if (t) barZone.appendChild(mkChip('tool', t.id, t.icon, t.label));
+    } else if (entry && typeof entry === 'object') {
+      barZone.appendChild(mkChip('branch', entry.id, 'branch', `${entry.name} (${entry.items.length})`));
+    }
+  }
+  barZone.classList.toggle('empty', !barZone.children.length);
+  barSec.appendChild(barZone);
+  ed.appendChild(barSec);
+
+  // Zone 2: Branches (شاخه‌ها)
+  const brSec = document.createElement('div');
+  const brHead = document.createElement('div'); brHead.className = 'tb-sec-head';
+  const brTitle = document.createElement('b'); brTitle.textContent = 'Branches (شاخه‌ها)';
+  const acts = document.createElement('div'); acts.className = 'tb-acts';
+  const addBr = document.createElement('button'); addBr.className = 'go'; addBr.textContent = '+ Branch';
+  addBr.addEventListener('click', () => {
+    const next = C.cloneToolbar(st.toolbar);
+    const gid = 'g' + (Date.now() % 100000);
+    const idx = next.bar.filter((x) => typeof x === 'object').length + 1;
+    next.bar.splice(Math.min(2, next.bar.length), 0, { id: gid, name: 'Branch ' + idx, items: [] });
+    saveToolbar(next);
+  });
+  const rst = document.createElement('button'); rst.className = 'go'; rst.textContent = 'Reset';
+  rst.addEventListener('click', () => saveToolbar(C.cloneToolbar(C.DEFAULT_TOOLBAR)));
+  acts.append(addBr, rst);
+  brHead.append(brTitle, acts);
+  brSec.appendChild(brHead);
+
+  const branches = st.toolbar.bar.filter((x) => typeof x === 'object');
+  if (!branches.length) {
+    const empty = document.createElement('div'); empty.className = 'dim'; empty.style.fontSize = '10.5px'; empty.textContent = 'Click + Branch to group icons into a subfolder on the pill.';
+    brSec.appendChild(empty);
+  }
+  for (const g of branches) {
+    const box = document.createElement('div'); box.className = 'tb-branch-box';
+    const hd = document.createElement('div'); hd.className = 'tb-branch-head';
+    const nm = document.createElement('input'); nm.type = 'text'; nm.dir = 'auto'; nm.maxLength = 24; nm.value = g.name; nm.title = 'Branch name';
+    nm.addEventListener('pointerdown', () => holdKeys(() => nm.focus()));
+    nm.addEventListener('focus', () => holdKeys());
+    nm.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); nm.blur(); }
+      else if (e.key === 'Escape') { e.preventDefault(); nm.value = g.name; nm.blur(); }
+    });
+    nm.addEventListener('change', () => {
+      const next = C.cloneToolbar(st.toolbar);
+      const tgt = next.bar.find((x) => typeof x === 'object' && x.id === g.id);
+      if (tgt) { tgt.name = nm.value.trim() || 'Branch'; saveToolbar(next); }
+    });
+    const del = document.createElement('button'); del.title = 'Remove branch (returns its icons to Main bar)'; del.innerHTML = svg('close');
+    del.addEventListener('click', () => {
+      const next = C.cloneToolbar(st.toolbar);
+      const pos = next.bar.findIndex((x) => typeof x === 'object' && x.id === g.id);
+      if (pos >= 0) {
+        const [removed] = next.bar.splice(pos, 1);
+        next.bar.splice(pos, 0, ...(removed.items || []));
+        saveToolbar(next);
+      }
+    });
+    hd.append(nm, del);
+    const gz = document.createElement('div'); gz.className = 'tb-zone'; gz.dataset.zone = 'group:' + g.id; gz.dataset.empty = 'Drag icons here';
+    for (const id of g.items) {
+      const t = C.TOOL_MAP[id]; if (t) gz.appendChild(mkChip('tool', t.id, t.icon, t.label));
+    }
+    gz.classList.toggle('empty', !gz.children.length);
+    box.append(hd, gz);
+    brSec.appendChild(box);
+  }
+  ed.appendChild(brSec);
+
+  // Zone 3: Hidden icons
+  const hidSec = document.createElement('div');
+  hidSec.innerHTML = '<div class="tb-sec-head"><b>Hidden</b><span>still available via Command Bar</span></div>';
+  const hidZone = document.createElement('div'); hidZone.className = 'tb-zone'; hidZone.dataset.zone = 'hidden'; hidZone.dataset.empty = 'Drag icons here to hide them';
+  for (const id of st.toolbar.hidden) {
+    const t = C.TOOL_MAP[id]; if (t) hidZone.appendChild(mkChip('tool', t.id, t.icon, t.label));
+  }
+  hidZone.classList.toggle('empty', !hidZone.children.length);
+  hidSec.appendChild(hidZone);
+  ed.appendChild(hidSec);
+
+  pane.appendChild(ed);
+}
+
 function settingControl(key, s) {
   const [type, , , a, b, unit] = SETTINGS[key];
   if (type === 'toggle') {
@@ -2132,8 +3680,9 @@ function settingControl(key, s) {
   }
   if (type === 'seg') {
     const seg = document.createElement('div'); seg.className = 'seg';
+    const curVal = s[key] || (key === 'iconSize' ? 'large' : a[0][0]);
     for (const [val, text] of a) {
-      const bt = document.createElement('button'); bt.textContent = text; if ((s[key] || a[0][0]) === val) bt.className = 'on';
+      const bt = document.createElement('button'); bt.textContent = text; if (curVal === val) bt.className = 'on';
       bt.addEventListener('click', () => window.qazi.setSetting(key, val));
       seg.appendChild(bt);
     }
@@ -2184,16 +3733,20 @@ function renderSettings() {
     go.addEventListener('click', () => { go.textContent = 'Installing…'; window.qazi.updateInstall(); });
     up.append(l, go); pane.appendChild(up);
   }
-  const tab = SETTINGS_TABS.find((t) => t[0] === setTab) || SETTINGS_TABS[0];
-  for (const key of tab[3]) {
-    const [type, label, hint] = SETTINGS[key];
-    const row = document.createElement('div'); row.className = 'srow' + (type === 'swatch' ? ' tall' : '');
-    const l = document.createElement('div'); l.className = 'lbl';
-    const b = document.createElement('b'); b.textContent = label; l.appendChild(b);
-    const sub = type === 'swatch' ? ((s[key] || 'black') === 'black' ? 'Black' : THEMES[s[key]] ? THEMES[s[key]].name : '') : hint;
-    if (sub) { const h = document.createElement('span'); h.textContent = sub; l.appendChild(h); }
-    row.append(l, settingControl(key, s));
-    pane.appendChild(row);
+  if (setTab === 'toolbar') {
+    renderToolbarEditor(pane, s);
+  } else {
+    const tab = SETTINGS_TABS.find((t) => t[0] === setTab) || SETTINGS_TABS[0];
+    for (const key of tab[3]) {
+      const [type, label, hint] = SETTINGS[key];
+      const row = document.createElement('div'); row.className = 'srow' + (type === 'swatch' ? ' tall' : '');
+      const l = document.createElement('div'); l.className = 'lbl';
+      const b = document.createElement('b'); b.textContent = label; l.appendChild(b);
+      const sub = type === 'swatch' ? ((s[key] || 'black') === 'black' ? 'Black' : THEMES[s[key]] ? THEMES[s[key]].name : '') : hint;
+      if (sub) { const h = document.createElement('span'); h.textContent = sub; l.appendChild(h); }
+      row.append(l, settingControl(key, s));
+      pane.appendChild(row);
+    }
   }
   if (setTab === 'general' && !st.update) {
     const row = document.createElement('div'); row.className = 'srow';
@@ -2203,7 +3756,7 @@ function renderSettings() {
     up.addEventListener('click', async () => {
       up.textContent = 'Checking…';
       const r = await window.qazi.updateCheck();
-      if (r.startsWith('ready')) { st.update = r.slice(6); gearBadge.classList.add('on'); renderStack(); return; }
+      if (r.startsWith('ready')) { st.update = r.slice(6); syncToolStates(); renderStack(); return; }
       up.textContent = r === 'none' ? 'Up to date' : 'Could not check';
     });
     row.append(l, up); pane.appendChild(row);
@@ -2213,16 +3766,16 @@ function renderSettings() {
 }
 // What Peeky can do: one row per feature, under the pill. A click on a row tries the thing itself.
 const TOUR = [
-  ['note', 'Now playing', 'Play something: cover, title and controls appear here'],
-  ['bell', 'Notifications', 'One line on the pill. Click it to open that chat', 'inbox'],
-  ['link', 'Smart copy', 'Copy a link, a sum or a date, then click the line'],
-  ['tray', 'File shelf', 'Drop files on the pill. Drag them out when you need them'],
-  ['scan', 'Text grab', 'Drag a box on the screen, the text is copied', 'ocr', 'Ctrl Alt T'],
-  ['jot', 'Quick note', 'One line. "call Ali in 20m" becomes a reminder', 'notes', 'Ctrl Alt N'],
-  ['clipboard', 'Clipboard history', 'Everything you copied, with images and pins', 'clips'],
-  ['key', 'Passwords', 'Makes one, asks what it is for, keeps it encrypted', 'vault'],
-  ['timer', 'Timer', 'Stays in sight while it runs', 'timer'],
-  ['gear', 'Themes and settings', 'Liquid skins, Venom, and every switch', 'settings'],
+  ['cmd', 'Command bar', 'Calc, dates, shutdown, actions & search in one line', 'cmd', 'Ctrl Alt Space'],
+  ['pinshot', 'Pin screenshot', 'Float any screen area on top (scroll zoom, Ctrl+scroll opacity)', 'pin', 'Ctrl Alt P'],
+  ['qr', 'QR scan', 'Drag a box around any QR code on screen', 'qr', 'Ctrl Alt Q'],
+  ['power', 'Shutdown timer', 'Schedule PC shutdown, sleep or restart with live countdown', 'power'],
+  ['bell', 'Notifications & OTP', 'One-click copy for 2FA verification codes right on the pill', 'inbox'],
+  ['scan', 'Text grab', 'Drag a box on the screen, English & Persian OCR', 'ocr', 'Ctrl Alt T'],
+  ['jot', 'Notes & reminders', 'Shamsi, Qamari & Gregorian date/time reminders', 'notes', 'Ctrl Alt N'],
+  ['branch', 'Custom toolbar', 'Drag & drop icons into branches or hide them in Settings', 'toolbar'],
+  ['clipboard', 'Clipboard history', 'Text & images with pins, screen-pin and OCR', 'clips'],
+  ['key', 'Passwords', 'Encrypted with Windows DPAPI, auto-clears in 30s', 'vault'],
 ];
 function renderTour() {
   $('#stack-clear').classList.add('hidden');
@@ -2238,7 +3791,11 @@ function renderTour() {
     if (keys) { const k = document.createElement('span'); k.className = 'keys'; k.textContent = keys; row.appendChild(k); }
     if (act) {
       row.title = 'Try it';
-      row.addEventListener('click', () => { st.holdUntil = Date.now() + 6000; const bt = $('[data-act="' + act + '"]'); if (act === 'ocr') setStack(false); if (bt) bt.click(); });
+      row.addEventListener('click', () => {
+        st.holdUntil = Date.now() + 6000;
+        if (act === 'toolbar') { setTab = 'toolbar'; setStack(true, 'settings'); return; }
+        runTool(act);
+      });
     }
     stackList.appendChild(row);
   });
@@ -2248,7 +3805,14 @@ window.qazi.onOpen((what) => {
   st.holdUntil = Date.now() + 9000; st.revealUntil = Date.now() + 9000;
   setStack(true, what === 'settings' ? 'settings' : st.stackKind);
 });
-window.qazi.onHotkey((what) => { if (what === 'note' && !st.typing) { st.holdUntil = Date.now() + 1500; quickNote(); } });
+window.qazi.onHotkey((what) => {
+  if (what === 'cmd') {
+    if (st.cmdMode) closeCmd(true);
+    else { st.holdUntil = Date.now() + 1500; openCmd(); }
+  } else if (what === 'note' && !st.typing) {
+    st.holdUntil = Date.now() + 1500; quickNote();
+  }
+});
 
 // ------------------------------------------------------------ the face
 const face = $('#i-face');
@@ -2289,6 +3853,10 @@ const applySettings = (s) => {
   st.deviceAlerts = s.deviceAlerts !== false;
   st.shelfOn = s.shelf !== false;
   st.visuals = s.visuals !== false;
+  st.otpDetect = s.otpDetect !== false;
+  st.iconSize = s.iconSize === 'normal' ? 'normal' : 'large';
+  document.body.classList.toggle('icons-lg', st.iconSize === 'large');
+  st.toolbar = C.normalizeToolbar(s.toolbar);
   st.skin = ['nebula', 'crystal', 'ember', 'reactor', 'venom', 'aurora', 'neon'].includes(s.skin) ? s.skin : 'black';
   document.body.classList.toggle('skin-neon', st.skin === 'neon'); applyPal();
   st.musicTheme = THEMES[s.musicTheme] ? s.musicTheme : 'sky';
@@ -2299,7 +3867,8 @@ const applySettings = (s) => {
   st.face = s.face === 'clock' ? 'clock' : 'eyes';
   st.settings = s; st.lastUser = s.lastUser || '';
   st.gen.len = Number(s.vaultLength) || 18; st.gen.symbols = s.vaultSymbols !== false;
-  if (st.stackOpen && st.stackKind === 'settings') { const y = stackList.scrollTop; renderStack(); stackList.scrollTop = y; }
+  renderToolbar();
+  if (st.stackOpen && st.stackKind === 'settings') { const pane = $('.set-pane'), y = pane ? pane.scrollTop : 0; renderStack(); const p2 = $('.set-pane'); if (p2) p2.scrollTop = y; }
   tick(); render();
   if (!s.toured && !toured) {        // the first start: say hello and offer the list of what it can do
     toured = true;
@@ -2334,18 +3903,7 @@ function calc(src) {
   const expr = () => { let v = term(); while (s[i] === '+' || s[i] === '-') { const o = s[i++], r = term(); v = o === '+' ? v + r : v - r; } return v; };
   try { const v = expr(); return i === s.length && isFinite(v) ? v : null; } catch { return null; }
 }
-function jalaliToGregorian(jy, jm, jd) {
-  jy += 1595;
-  let days = -355668 + 365 * jy + Math.floor(jy / 33) * 8 + Math.floor(((jy % 33) + 3) / 4) + jd + (jm < 7 ? (jm - 1) * 31 : (jm - 7) * 30 + 186);
-  let gy = 400 * Math.floor(days / 146097); days %= 146097;
-  if (days > 36524) { gy += 100 * Math.floor(--days / 36524); days %= 36524; if (days >= 365) days++; }
-  gy += 4 * Math.floor(days / 1461); days %= 1461;
-  if (days > 365) { gy += Math.floor((days - 1) / 365); days = (days - 1) % 365; }
-  let gd = days + 1, gm = 1;
-  const len = [0, 31, (gy % 4 === 0 && gy % 100 !== 0) || gy % 400 === 0 ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-  for (; gm <= 12 && gd > len[gm]; gm++) gd -= len[gm];
-  return [gy, gm, gd];
-}
+const jalaliToGregorian = C.jalaliToGregorian;
 function smart(raw) {
   const t = faDigits(raw.trim());
   if (!t || t.length > 300) return null;
@@ -2368,7 +3926,13 @@ function smart(raw) {
       const long = new Intl.DateTimeFormat('en-u-ca-persian', { day: 'numeric', month: 'long', weekday: 'short' }).format(new Date(y, mo - 1, d));
       return { icon: 'cal', title: sh, text: long + ' · click to copy', act: copyIt(sh) };
     }
-    if (y >= 1300 && y <= 1500) {
+    if (y >= 1436 && y <= 1599) {
+      const [gy, gm, gd] = C.hijriToGregorian(y, mo, d);
+      const [sy, sm, sd] = C.gregorianToJalali(gy, gm, gd);
+      const sh = `${sy}/${pad(sm)}/${pad(sd)}`, g = `${gy}-${pad(gm)}-${pad(gd)}`;
+      return { icon: 'cal', title: sh, text: g + ' · click to copy', act: copyIt(sh) };
+    }
+    if (y >= 1300 && y <= 1435) {
       const [gy, gm, gd] = jalaliToGregorian(y, mo, d), g = `${gy}-${pad(gm)}-${pad(gd)}`;
       const long = new Date(gy, gm - 1, gd).toLocaleDateString('en', { day: 'numeric', month: 'long', weekday: 'short' });
       return { icon: 'cal', title: g, text: long + ' · click to copy', act: copyIt(g) };
@@ -2407,6 +3971,28 @@ window.qazi.onOcr((r) => {
   if (r.ok) showHud('scan', 'Text copied', String(r.text).replace(/\s+/g, ' '), 2800, 'green pop');
   else showHud('scan', 'Text grab', r.why || 'Nothing found', 2400, 'faded');
 });
+window.qazi.onQr((r) => {
+  st.muteClipUntil = Date.now() + 1500;
+  if (!r.ok) { showHud('qr', 'QR scan', r.why || 'No QR code found', 2400, 'faded'); return; }
+  if (r.kind === 'url') {
+    let host = r.text; try { host = new URL(r.text).host.replace(/^www\./, ''); } catch { /* keep raw */ }
+    showHud('qr', 'QR · ' + host, 'click to open · copied', 4800, 'blue pop');
+    st.hudAct = () => window.qazi.openUrl(r.text);
+    views.hud.classList.add('act');
+  } else if (r.kind === 'wifi') {
+    showHud('wifi', 'Wi-Fi · ' + (r.ssid || 'QR'), r.pass ? 'Password copied' : 'Copied', 3200, 'green pop');
+  } else {
+    showHud('qr', 'QR copied', String(r.text).replace(/\s+/g, ' '), 3200, 'green pop');
+  }
+  emote('happy', 1100);
+});
+window.qazi.onPinMsg((m) => {
+  if (m && m.title === 'Copied') st.muteClipUntil = Date.now() + 1500;
+  showHud('pinshot', m.title || 'Pinned', m.text || '', 2600, 'pop');
+});
+window.qazi.onPins((m) => {
+  st.pinsCount = Number(m && m.count) || 0;
+});
 window.qazi.onClip((c) => {
   if (Date.now() < st.muteClipUntil) return;
   const s = c.kind === 'text' && st.smartCopy && c.text ? smart(c.text) : null;
@@ -2427,6 +4013,10 @@ window.qazi.onDownload((d) => {
 });
 window.qazi.onSettings(applySettings);
 window.qazi.getSettings().then(applySettings);
+window.qazi.powerStatus().then(applyPower);
+window.qazi.pinsCount().then((n) => { st.pinsCount = Number(n) || 0; });
+document.body.classList.add('icons-lg');
+renderToolbar();
 paintVol(); tick(); updateBadge(); paintStatus(); render();
-window.__qazi = { st, timer, showNotif, onNotif, onMedia, render, setStack, showHud, setShelf, quickNote, parseReminder, guessSite, emote, ask, tick, smart, calc, jalaliToGregorian, levels, fake: (v) => { st.fakeLevels = v; } };   // debug hooks
+window.__qazi = { st, timer, showNotif, onNotif, onMedia, render, setStack, showHud, setShelf, quickNote, parseReminder, guessSite, emote, ask, tick, smart, calc, jalaliToGregorian, openCmd, renderToolbar, applyPower, levels, fake: (v) => { st.fakeLevels = v; } };   // debug hooks
 })();

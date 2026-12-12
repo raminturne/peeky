@@ -22,7 +22,8 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use crate::media::wait;
 use crate::{clip, sys};
 
-static BUSY: AtomicBool = AtomicBool::new(false);
+static PICKING: AtomicBool = AtomicBool::new(false);
+static OCR_BUSY: AtomicBool = AtomicBool::new(false);
 static DOWN: AtomicBool = AtomicBool::new(false);
 static DONE: AtomicI32 = AtomicI32::new(0); // 0 = choosing, 1 = a box was drawn, 2 = cancelled
 static AX: AtomicI32 = AtomicI32::new(0);
@@ -160,10 +161,29 @@ unsafe fn pick() -> Option<RECT> {
     Some(RECT { left: c.left + m.left, top: c.top + m.top, right: c.right + m.left, bottom: c.bottom + m.top })
 }
 
-/// Copies a piece of the screen as BGRA pixels. Small pieces are doubled: the reader likes bigger letters.
-unsafe fn capture(r: RECT) -> Option<(Vec<u8>, i32, i32)> {
+/// Shared screen box-selection overlay guarded against overlapping picks.
+pub fn pick_rect() -> Option<RECT> {
+    if PICKING.swap(true, SeqCst) {
+        return None;
+    }
+    let res = unsafe { pick() };
+    PICKING.store(false, SeqCst);
+    res
+}
+
+/// Copies a piece of the screen as top-down BGRA pixels. When `scale_up` is true, small pieces are enlarged
+/// (the text and QR readers like bigger letters/modules); for pinned screenshots `scale_up` is false (1:1 crisp).
+pub unsafe fn capture_rect(r: RECT, scale_up: bool) -> Option<(Vec<u8>, i32, i32)> {
     let (w, h) = (r.right - r.left, r.bottom - r.top);
-    let k = if h < 140 && w <= 1200 { 3 } else if h < 400 && w <= 1800 { 2 } else { 1 };
+    let k = if !scale_up {
+        1
+    } else if h < 140 && w <= 1200 {
+        3
+    } else if h < 400 && w <= 1800 {
+        2
+    } else {
+        1
+    };
     let (bw, bh) = (w * k, h * k);
     let screen = GetDC(None);
     let mem = CreateCompatibleDC(Some(screen));
@@ -273,29 +293,42 @@ fn choose(first: Option<String>, persian: Option<String>) -> Option<String> {
         None => None,
     }
 }
-pub fn start() {
-    if BUSY.swap(true, SeqCst) {
+
+/// Runs bilingual OCR (Windows + Persian Tesseract) on an existing top-down BGRA image and copies the result.
+pub fn run_on_bgra(px: Vec<u8>, w: i32, h: i32) {
+    if OCR_BUSY.swap(true, SeqCst) {
         return;
     }
-    std::thread::spawn(|| {
+    std::thread::spawn(move || {
         unsafe {
             let _ = RoInitialize(RO_INIT_MULTITHREADED);
-            if let Some(r) = pick() {
-                std::thread::sleep(std::time::Duration::from_millis(140)); // let the dim layer leave the screen
-                let text = capture(r).and_then(|(px, w, h)| choose(read(&px, w, h), read_persian(&px, w, h)));
-                match text.map(|t| t.trim().to_string()) {
-                    Some(t) if !t.is_empty() => {
-                        clip::write_text(&t);
-                        sys::emit("ocr", json!({ "ok": true, "text": t.chars().take(160).collect::<String>() }));
-                    }
-                    Some(_) => sys::emit("ocr", json!({ "ok": false, "why": "No text found there" })),
-                    None => {
-                        sys::log("text grab: Windows' text reader is not available (no OCR language installed?)");
-                        sys::emit("ocr", json!({ "ok": false, "why": "Windows text reader unavailable" }));
-                    }
+            let text = choose(read(&px, w, h), read_persian(&px, w, h));
+            match text.map(|t| t.trim().to_string()) {
+                Some(t) if !t.is_empty() => {
+                    clip::write_text(&t);
+                    sys::emit("ocr", json!({ "ok": true, "text": t.chars().take(160).collect::<String>() }));
+                }
+                Some(_) => sys::emit("ocr", json!({ "ok": false, "why": "No text found there" })),
+                None => {
+                    sys::log("text grab: Windows' text reader is not available (no OCR language installed?)");
+                    sys::emit("ocr", json!({ "ok": false, "why": "Windows text reader unavailable" }));
                 }
             }
         }
-        BUSY.store(false, SeqCst);
+        OCR_BUSY.store(false, SeqCst);
+    });
+}
+
+pub fn start() {
+    if OCR_BUSY.load(SeqCst) {
+        return;
+    }
+    std::thread::spawn(|| {
+        if let Some(r) = pick_rect() {
+            std::thread::sleep(std::time::Duration::from_millis(140)); // let the dim layer leave the screen
+            if let Some((px, w, h)) = unsafe { capture_rect(r, true) } {
+                run_on_bgra(px, w, h);
+            }
+        }
     });
 }
