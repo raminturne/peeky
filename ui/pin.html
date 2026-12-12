@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Peeky Pin</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; user-select: none; }
+  #wrap {
+    width: 100%; height: 100%; border-radius: 10px; overflow: hidden;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, .55), inset 0 0 0 1.5px rgba(255, 255, 255, .28);
+    background: #0c0c10; position: relative; cursor: grab;
+  }
+  #wrap:active { cursor: grabbing; }
+  #img { width: 100%; height: 100%; object-fit: contain; display: block; pointer-events: none; }
+  #bar {
+    position: absolute; top: 6px; right: 6px; display: flex; gap: 4px; opacity: 0; transition: opacity .15s;
+  }
+  #wrap:hover #bar { opacity: 1; }
+  #bar button {
+    border: 0; height: 22px; padding: 0 8px; border-radius: 11px; font: 600 11px system-ui, sans-serif;
+    background: rgba(12, 12, 18, .84); color: #fff; cursor: pointer;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .22);
+  }
+  #bar button:hover { background: #fff; color: #000; }
+</style>
+</head>
+<body>
+<div id="wrap" data-tauri-drag-region>
+  <img id="img" alt="">
+  <div id="bar">
+    <button id="b-close" title="Close (Esc or double-click)">×</button>
+  </div>
+</div>
+<script src="pin.js"></script>
+</body>
+</html>

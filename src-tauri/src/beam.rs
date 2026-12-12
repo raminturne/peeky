@@ -173,7 +173,8 @@ fn reply(s: &mut TcpStream, status: &str, kind: &str, body: &[u8]) {
 }
 /// Where files from the phone are kept: Downloads\Peeky, never over a file that is already there.
 fn default_dir() -> PathBuf {
-    PathBuf::from(std::env::var_os("USERPROFILE").unwrap_or_default()).join("Downloads").join(sys::APP_NAME)
+    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).unwrap_or_default();
+    PathBuf::from(home).join("Downloads").join(sys::APP_NAME)
 }
 /// The folder files from the phone go to. The first file asks for it (once); Settings can change it later.
 pub fn save_dir() -> PathBuf {

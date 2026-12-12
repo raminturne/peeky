@@ -2500,7 +2500,7 @@ dependencies = [
 
 [[package]]
 name = "peeky"
-version = "2.2.0"
+version = "2.3.0"
 dependencies = [
  "base64 0.22.1",
  "ed25519-compact",
@@ -2509,6 +2509,7 @@ dependencies = [
  "rqrr",
  "serde",
  "serde_json",
+ "sha2",
  "tauri",
  "tauri-build",
  "tauri-plugin-single-instance",

@@ -1,10 +1,14 @@
-// Settings (one small JSON file) and the "Start with Windows" entry.
+// Settings (one small JSON file) and the autostart ("Start with OS") entry.
+#[cfg(windows)]
 use std::ffi::c_void;
 use std::sync::Mutex;
 
 use serde_json::{json, Map, Value};
+#[cfg(windows)]
 use windows::core::HSTRING;
+#[cfg(windows)]
 use windows::Win32::Foundation::ERROR_SUCCESS;
+#[cfg(windows)]
 use windows::Win32::System::Registry::*;
 
 use crate::sys;
@@ -171,16 +175,19 @@ pub fn apply(key: &str, value: &Value) {
     broadcast();
 }
 
-// ---------------------------------------------------------------- start with Windows
-// Our own value under the user's Run key, written and read back directly.
-const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-
+// ---------------------------------------------------------------- start with OS
 fn exe() -> String {
     std::env::current_exe().map(|p| p.to_string_lossy().to_string()).unwrap_or_default()
 }
 pub fn packaged() -> bool {
-    sys::debug_dir().is_none() && !exe().to_ascii_lowercase().contains("\\target\\")
+    let e = exe().to_ascii_lowercase();
+    sys::debug_dir().is_none() && !e.contains("\\target\\") && !e.contains("/target/")
 }
+
+#[cfg(windows)]
+const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+
+#[cfg(windows)]
 pub fn autostart_on() -> bool {
     unsafe {
         let mut buf = [0u16; 600];
@@ -189,6 +196,7 @@ pub fn autostart_on() -> bool {
         r == ERROR_SUCCESS && sys::from_wide(&buf).to_lowercase().contains(&exe().to_lowercase())
     }
 }
+#[cfg(windows)]
 pub fn set_autostart(on: bool) {
     unsafe {
         if on {
@@ -199,9 +207,65 @@ pub fn set_autostart(on: bool) {
         }
     }
 }
-/// The installed copy starts with Windows unless the user switched that off. Checked on every launch, so it
+
+#[cfg(target_os = "macos")]
+fn autostart_path() -> std::path::PathBuf {
+    let home = std::env::var_os("HOME").unwrap_or_default();
+    std::path::PathBuf::from(home).join("Library/LaunchAgents/com.peeky.app.plist")
+}
+#[cfg(target_os = "macos")]
+pub fn autostart_on() -> bool {
+    autostart_path().exists()
+}
+#[cfg(target_os = "macos")]
+pub fn set_autostart(on: bool) {
+    let p = autostart_path();
+    if on {
+        if let Some(dir) = p.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let bin = exe().replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+        let plist = format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n<key>Label</key><string>com.peeky.app</string>\n<key>ProgramArguments</key><array><string>{bin}</string></array>\n<key>RunAtLoad</key><true/>\n</dict></plist>\n"
+        );
+        let _ = std::fs::write(p, plist);
+    } else {
+        let _ = std::fs::remove_file(p);
+    }
+}
+
+#[cfg(all(not(windows), not(target_os = "macos")))]
+fn autostart_path() -> std::path::PathBuf {
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config"));
+    base.join("autostart/peeky.desktop")
+}
+#[cfg(all(not(windows), not(target_os = "macos")))]
+pub fn autostart_on() -> bool {
+    autostart_path().exists()
+}
+#[cfg(all(not(windows), not(target_os = "macos")))]
+pub fn set_autostart(on: bool) {
+    let p = autostart_path();
+    if on {
+        if let Some(dir) = p.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let bin = exe();
+        let entry = format!(
+            "[Desktop Entry]\nType=Application\nName=Peeky\nExec=\"{bin}\"\nX-GNOME-Autostart-enabled=true\n"
+        );
+        let _ = std::fs::write(p, entry);
+    } else {
+        let _ = std::fs::remove_file(p);
+    }
+}
+
+/// The installed copy starts with the OS unless the user switched that off. Checked on every launch, so it
 /// heals itself if an installer or a cleaner removed the entry (or the app moved to a new folder).
 pub fn ensure_autostart() {
+    #[cfg(windows)]
     if packaged() {
         unsafe {
             let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, &HSTRING::from(RUN_KEY), &HSTRING::from(sys::OLD_NAME));
@@ -209,6 +273,6 @@ pub fn ensure_autostart() {
     }
     if packaged() && get("autoStart") != Value::Bool(false) && !autostart_on() {
         set_autostart(true);
-        sys::log(&format!("start-with-Windows entry written -> {}", autostart_on()));
+        sys::log(&format!("autostart entry written -> {}", autostart_on()));
     }
 }

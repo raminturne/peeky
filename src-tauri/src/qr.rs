@@ -106,12 +106,22 @@ pub fn scan_bgra(bgra: &[u8], w: i32, h: i32) {
 
 pub fn start() {
     std::thread::spawn(|| {
-        let Some(r) = ocr::pick_rect() else { return };
-        std::thread::sleep(std::time::Duration::from_millis(140)); // let the dim layer leave the screen
-        if let Some((px, w, h)) = unsafe { ocr::capture_rect(r, true) } {
-            scan_bgra(&px, w, h);
-        } else {
-            sys::emit("qr", json!({ "ok": false, "why": "Could not capture screen" }));
+        #[cfg(windows)]
+        {
+            let Some(r) = ocr::pick_rect() else { return };
+            std::thread::sleep(std::time::Duration::from_millis(140)); // let the dim layer leave the screen
+            if let Some((px, w, h)) = unsafe { ocr::capture_rect(r, true) } {
+                scan_bgra(&px, w, h);
+            } else {
+                sys::emit("qr", json!({ "ok": false, "why": "Could not capture screen" }));
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            match ocr::capture_region() {
+                Some((px, w, h)) => scan_bgra(&px, w, h),
+                None => {}
+            }
         }
     });
 }

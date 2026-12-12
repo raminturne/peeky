@@ -1,7 +1,8 @@
 name: build
 
-# Every push builds the Windows app. A tag like v2.1.0 also publishes it as a release:
-# installer, portable exe, zip, the installer's signature and latest.json (what the in-app updater reads).
+# Every push builds Peeky for Windows, macOS (Universal), and Linux.
+# A tag like v2.3.0 also signs the Windows installer and publishes one GitHub Release with all platforms:
+# Windows (installer, signature, portable exe, zip, latest.json), macOS (Universal .dmg & .zip), and Linux (.deb & .tar.gz).
 on:
   push:
     branches: [main]
@@ -58,10 +59,163 @@ jobs:
           name: Peeky-Windows-${{ env.VERSION }}
           path: dist/*
 
-      - name: Release
-        if: startsWith(github.ref, 'refs/tags/v')
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: macos-universal
+
+      - name: Build (Apple Silicon & Intel)
+        working-directory: src-tauri
+        run: |
+          cargo build --release --locked --target aarch64-apple-darwin
+          cargo build --release --locked --target x86_64-apple-darwin
+
+      - name: Package (.dmg & .zip)
+        run: |
+          VERSION=$(grep '^version = ' src-tauri/Cargo.toml | head -n1 | sed -E 's/version = "(.+)"/\1/')
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$GITHUB_REF_NAME" != "v$VERSION" ]; then
+            echo "tag $GITHUB_REF_NAME does not match Cargo.toml version $VERSION" >&2
+            exit 1
+          fi
+          mkdir -p dist dmg-root
+          APP="dmg-root/Peeky.app"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          lipo -create \
+            src-tauri/target/aarch64-apple-darwin/release/peeky \
+            src-tauri/target/x86_64-apple-darwin/release/peeky \
+            -output "$APP/Contents/MacOS/Peeky"
+          chmod +x "$APP/Contents/MacOS/Peeky"
+          cp src-tauri/icons/icon.icns "$APP/Contents/Resources/icon.icns"
+          cat > "$APP/Contents/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key><string>Peeky</string>
+            <key>CFBundleDisplayName</key><string>Peeky</string>
+            <key>CFBundleIdentifier</key><string>com.peeky.app</string>
+            <key>CFBundleVersion</key><string>${VERSION}</string>
+            <key>CFBundleShortVersionString</key><string>${VERSION}</string>
+            <key>CFBundleExecutable</key><string>Peeky</string>
+            <key>CFBundleIconFile</key><string>icon.icns</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>LSMinimumSystemVersion</key><string>12.0</string>
+            <key>LSUIElement</key><true/>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict>
+          </plist>
+          EOF
+          codesign --force --deep --sign - "$APP"
+          ln -s /Applications dmg-root/Applications
+          hdiutil create -volname "Peeky ${VERSION}" -srcfolder dmg-root -ov -format UDZO dist/Peeky-macOS-Universal.dmg
+          ditto -c -k --sequesterRsrc --keepParent "$APP" dist/Peeky-macOS-Universal.zip
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          ls -lh dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Peeky-macOS-${{ env.VERSION }}
+          path: dist/*
+
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev patchelf dpkg-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: linux-x64
+
+      - name: Build
+        working-directory: src-tauri
+        run: cargo build --release --locked
+
+      - name: Package (.deb & .tar.gz)
+        run: |
+          VERSION=$(grep '^version = ' src-tauri/Cargo.toml | head -n1 | sed -E 's/version = "(.+)"/\1/')
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$GITHUB_REF_NAME" != "v$VERSION" ]; then
+            echo "tag $GITHUB_REF_NAME does not match Cargo.toml version $VERSION" >&2
+            exit 1
+          fi
+          mkdir -p dist pkg-deb/DEBIAN pkg-deb/usr/bin pkg-deb/usr/share/applications \
+            pkg-deb/usr/share/icons/hicolor/128x128/apps pkg-deb/usr/share/icons/hicolor/256x256/apps \
+            pkg-tar/peeky
+          install -m755 src-tauri/target/release/peeky pkg-deb/usr/bin/peeky
+          install -m644 src-tauri/icons/128x128.png pkg-deb/usr/share/icons/hicolor/128x128/apps/peeky.png
+          install -m644 src-tauri/icons/128x128@2x.png pkg-deb/usr/share/icons/hicolor/256x256/apps/peeky.png
+          cat > pkg-deb/usr/share/applications/peeky.desktop <<EOF
+          [Desktop Entry]
+          Type=Application
+          Name=Peeky
+          Comment=A tiny dynamic island for your desktop
+          Exec=/usr/bin/peeky
+          Icon=peeky
+          Categories=Utility;
+          Terminal=false
+          EOF
+          cat > pkg-deb/DEBIAN/control <<EOF
+          Package: peeky
+          Version: ${VERSION}
+          Section: utils
+          Priority: optional
+          Architecture: amd64
+          Maintainer: raminturne <raminturne@users.noreply.github.com>
+          Depends: libwebkit2gtk-4.1-0, libgtk-3-0, libayatana-appindicator3-1 | libappindicator3-1
+          Description: A tiny dynamic island for your desktop
+          EOF
+          dpkg-deb --root-owner-group --build pkg-deb dist/Peeky-Linux-amd64.deb
+          install -m755 src-tauri/target/release/peeky pkg-tar/peeky/peeky
+          install -m644 src-tauri/icons/icon.png pkg-tar/peeky/peeky.png
+          install -m644 pkg-deb/usr/share/applications/peeky.desktop pkg-tar/peeky/peeky.desktop
+          cp LICENSE README.md pkg-tar/peeky/
+          tar -C pkg-tar -czf dist/Peeky-Linux-x86_64.tar.gz peeky
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          ls -lh dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Peeky-Linux-${{ env.VERSION }}
+          path: dist/*
+
+  release:
+    needs: [windows, macos, linux]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Peeky-*
+          path: release-dist
+          merge-multiple: true
+
+      - name: Read version
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          ls -lh release-dist
+
+      - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           name: Peeky ${{ env.VERSION }}
           generate_release_notes: true
-          files: dist/*
+          files: release-dist/*

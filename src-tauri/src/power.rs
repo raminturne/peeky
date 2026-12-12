@@ -1,18 +1,24 @@
 // Power timer (scheduled shutdown / sleep / restart) and instant system power actions (lock, sleep, empty bin).
 // The countdown runs here on the Rust side so it never drifts or pauses while the WebView is idle, and cancels
 // cleanly if the user cancels or quits the app.
+#[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::sync::Mutex;
 use std::time::Duration;
 
 use serde_json::{json, Value};
+#[cfg(windows)]
 use windows::core::PCWSTR;
+#[cfg(windows)]
 use windows::Win32::System::Power::SetSuspendState;
+#[cfg(windows)]
 use windows::Win32::System::Shutdown::LockWorkStation;
+#[cfg(windows)]
 use windows::Win32::UI::Shell::{SHEmptyRecycleBinW, SHERB_NOCONFIRMATION, SHERB_NOPROGRESSUI, SHERB_NOSOUND};
 
 use crate::sys;
 
+#[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 #[derive(Clone)]
@@ -67,6 +73,7 @@ pub fn cancel() -> Value {
     v
 }
 
+#[cfg(windows)]
 fn execute_power(action: &str) -> bool {
     match action {
         "shutdown" => std::process::Command::new("shutdown")
@@ -84,6 +91,45 @@ fn execute_power(action: &str) -> bool {
         "empty_bin" => unsafe {
             SHEmptyRecycleBinW(None, PCWSTR::null(), SHERB_NOCONFIRMATION | SHERB_NOPROGRESSUI | SHERB_NOSOUND).is_ok()
         },
+        _ => false,
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn execute_power(action: &str) -> bool {
+    let run = |prog: &str, args: &[&str]| std::process::Command::new(prog).args(args).spawn().is_ok();
+    match action {
+        "shutdown" => run("osascript", &["-e", "tell application \"System Events\" to shut down"]),
+        "restart" => run("osascript", &["-e", "tell application \"System Events\" to restart"]),
+        "sleep" => run("pmset", &["sleepnow"]),
+        "lock" => run("pmset", &["displaysleepnow"]),
+        "empty_bin" => run("osascript", &["-e", "tell application \"Finder\" to empty the trash"]),
+        _ => false,
+    }
+}
+
+#[cfg(all(not(windows), not(target_os = "macos")))]
+fn execute_power(action: &str) -> bool {
+    let run = |prog: &str, args: &[&str]| std::process::Command::new(prog).args(args).spawn().is_ok();
+    match action {
+        "shutdown" => run("systemctl", &["poweroff"]),
+        "restart" => run("systemctl", &["reboot"]),
+        "sleep" => run("systemctl", &["suspend"]),
+        "lock" => run("loginctl", &["lock-session"]),
+        "empty_bin" => {
+            if run("gio", &["trash", "--empty"]) {
+                return true;
+            }
+            if let Some(home) = std::env::var_os("HOME") {
+                let trash = std::path::PathBuf::from(home).join(".local/share/Trash");
+                let _ = std::fs::remove_dir_all(trash.join("files"));
+                let _ = std::fs::remove_dir_all(trash.join("info"));
+                let _ = std::fs::create_dir_all(trash.join("files"));
+                let _ = std::fs::create_dir_all(trash.join("info"));
+                return true;
+            }
+            false
+        }
         _ => false,
     }
 }

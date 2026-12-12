@@ -214,7 +214,10 @@ setInterval(() => {
 }, 70);
 
 // ------------------------------------------------------------ cursor: hover + click-through
-window.qazi.onCursor(({ x, y }) => { st.cx = x; st.cy = y; evalHover(x, y); });
+let nativeCursorSeen = false;
+window.qazi.onCursor(({ x, y }) => { nativeCursorSeen = true; st.cx = x; st.cy = y; evalHover(x, y); });
+document.addEventListener('pointermove', (e) => { if (!nativeCursorSeen) { st.cx = e.clientX; st.cy = e.clientY; evalHover(e.clientX, e.clientY); } }, { passive: true });
+document.addEventListener('mouseleave', () => { if (!nativeCursorSeen) { st.cx = -999; st.cy = -999; evalHover(-999, -999); } });
 function evalHover(x, y) {
   if (x === undefined) return;
   if (st.tucked) {     // stay click-through; only a deliberate rest on the top edge brings it back

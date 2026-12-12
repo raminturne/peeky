@@ -1,24 +1,38 @@
-// Island — a tiny dynamic island for Windows. Rust backend; the pill itself is a transparent WebView2 page.
-#![windows_subsystem = "windows"]
+// Island — a tiny dynamic island for Windows, macOS, and Linux. Rust backend; the pill itself is a transparent WebView page.
+#![cfg_attr(windows, windows_subsystem = "windows")]
 
+#[cfg_attr(not(windows), path = "unix/audio.rs")]
 mod audio;
 mod beam;
+#[cfg_attr(not(windows), path = "unix/clip.rs")]
 mod clip;
+#[cfg_attr(not(windows), path = "unix/hit.rs")]
 mod hit;
+#[cfg_attr(not(windows), path = "unix/media.rs")]
 mod media;
+#[cfg_attr(not(windows), path = "unix/mon.rs")]
 mod mon;
+#[cfg_attr(not(windows), path = "unix/net.rs")]
 mod net;
+#[cfg_attr(not(windows), path = "unix/ocr.rs")]
 mod ocr;
+#[cfg_attr(not(windows), path = "unix/notif.rs")]
 mod notif;
+#[cfg_attr(not(windows), path = "unix/pin.rs")]
 mod pin;
+#[cfg_attr(not(windows), path = "unix/poll.rs")]
 mod poll;
 mod power;
 mod qr;
 mod settings;
+#[cfg_attr(not(windows), path = "unix/shelf.rs")]
 mod shelf;
+#[cfg_attr(not(windows), path = "unix/speedo.rs")]
 mod speedo;
 mod store;
+#[cfg_attr(not(windows), path = "unix/sys.rs")]
 mod sys;
+#[cfg_attr(not(windows), path = "unix/update.rs")]
 mod update;
 
 use std::io::Write;
@@ -28,7 +42,9 @@ use std::sync::atomic::Ordering::SeqCst;
 use serde_json::Value;
 use tauri::menu::{CheckMenuItemBuilder, MenuBuilder, MenuItemBuilder};
 use tauri::tray::TrayIconBuilder;
+#[cfg(windows)]
 use windows::Win32::Foundation::HWND;
+#[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_SHOWNOACTIVATE};
 
 use poll::Cmd;
@@ -195,8 +211,28 @@ fn settings_set(key: String, value: Value) {
 #[tauri::command]
 fn action(name: String) {
     match name.as_str() {
-        "screenshot" => sys::shell_open("ms-screenclip:", None),
-        "dnd" => sys::shell_open("ms-settings:notifications", None),
+        "screenshot" => {
+            #[cfg(windows)]
+            sys::shell_open("ms-screenclip:", None);
+            #[cfg(target_os = "macos")]
+            {
+                let _ = std::process::Command::new("screencapture").args(["-ic"]).spawn();
+            }
+            #[cfg(all(not(windows), not(target_os = "macos")))]
+            {
+                ocr::take_screenshot_to_clipboard();
+            }
+        }
+        "dnd" => {
+            #[cfg(windows)]
+            sys::shell_open("ms-settings:notifications", None);
+            #[cfg(target_os = "macos")]
+            sys::shell_open("x-apple.systempreferences:com.apple.Notifications-Settings.extension", None);
+            #[cfg(all(not(windows), not(target_os = "macos")))]
+            {
+                let _ = std::process::Command::new("gnome-control-center").arg("notifications").spawn();
+            }
+        }
         "ocr" => ocr::start(),
         "pin" => pin::start(),
         "qr" => qr::start(),
@@ -404,7 +440,8 @@ fn tray_rgba() -> Vec<u8> {
 }
 fn create_tray(app: &tauri::App) -> tauri::Result<()> {
     let title = MenuItemBuilder::with_id("title", format!("{} {}", sys::APP_NAME, env!("CARGO_PKG_VERSION"))).enabled(false).build(app)?;
-    let auto = CheckMenuItemBuilder::with_id("autostart", "Start with Windows").checked(settings::autostart_on()).build(app)?;
+    let auto_lbl = if cfg!(windows) { "Start with Windows" } else { "Start at login" };
+    let auto = CheckMenuItemBuilder::with_id("autostart", auto_lbl).checked(settings::autostart_on()).build(app)?;
     let menu = MenuBuilder::new(app).item(&title).separator().text("settings", "Settings…").item(&auto).text("restart", "Restart").separator().text("quit", "Quit").build()?;
     TrayIconBuilder::with_id("main")
         .icon(tauri::image::Image::new_owned(tray_rgba(), 32, 32))
@@ -467,6 +504,8 @@ fn main() {
             vault_list, vault_generate, vault_save, vault_edit, fg_context, set_mon, beam_start, beam_stop, beam_pick_dir, vault_copy, copy_secret, vault_reveal, vault_remove, debug_out
         ])
         .setup(move |app| {
+            #[cfg(target_os = "macos")]
+            let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             let _ = sys::APP.set(app.handle().clone());
             let mut wb = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
                 .title(sys::APP_NAME)
@@ -482,18 +521,31 @@ fn main() {
                 .skip_taskbar(true)
                 .focused(false)
                 .visible(false)
-                .disable_drag_drop_handler()
+                .disable_drag_drop_handler();
+            #[cfg(windows)]
+            {
                 // the pill animates and keeps time even when Windows thinks nobody is looking at it
-                .additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --autoplay-policy=no-user-gesture-required");
+                wb = wb.additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --autoplay-policy=no-user-gesture-required");
+            }
             if let Some(d) = &debug {
                 wb = wb.data_directory(d.join("webview"));
             }
             let win = wb.build()?;
-            sys::set_hwnd(HWND(win.hwnd()?.0));
-            hit::set_interactive(false);
-            hit::start();
-            unsafe {
-                let _ = ShowWindow(sys::hwnd(), SW_SHOWNOACTIVATE);
+            #[cfg(windows)]
+            {
+                sys::set_hwnd(HWND(win.hwnd()?.0));
+                hit::set_interactive(false);
+                hit::start();
+                unsafe {
+                    let _ = ShowWindow(sys::hwnd(), SW_SHOWNOACTIVATE);
+                }
+            }
+            #[cfg(not(windows))]
+            {
+                hit::init_window(&win);
+                hit::set_interactive(false);
+                hit::start();
+                let _ = win.show();
             }
             shelf::hook_webview(&win);
             create_tray(app)?;

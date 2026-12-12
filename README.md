@@ -2,8 +2,8 @@
 
 # Peeky
 
-**A tiny dynamic island for Windows.** One small pill at the top of your screen that shows what is playing,
-catches your notifications, remembers what you copied, holds your files, and blinks at you in between.
+**A tiny dynamic island for Windows, macOS, and Linux.** One small pill at the top of your screen that shows what is playing,
+catches your notifications & 2FA codes, remembers what you copied, holds your files, pins screenshots, and blinks at you in between.
 
 [![release](https://img.shields.io/github/v/release/raminturne/peeky?label=release&color=555)](https://github.com/raminturne/peeky/releases/latest)
 [![downloads](https://img.shields.io/github/downloads/raminturne/peeky/total?label=downloads&color=555)](https://github.com/raminturne/peeky/releases)
@@ -15,6 +15,10 @@ catches your notifications, remembers what you copied, holds your files, and bli
 [![Windows portable exe](https://img.shields.io/badge/WINDOWS-PORTABLE%20.EXE-1f2328?style=for-the-badge)](https://github.com/raminturne/peeky/releases/latest/download/Peeky-Portable.exe)
 [![Windows zip](https://img.shields.io/badge/WINDOWS-.ZIP-1f2328?style=for-the-badge)](https://github.com/raminturne/peeky/releases/latest/download/Peeky-Windows.zip)
 
+[![macOS Universal DMG](https://img.shields.io/badge/MACOS-UNIVERSAL%20.DMG-000000?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/raminturne/peeky/releases/latest/download/Peeky-macOS-Universal.dmg)
+[![Linux DEB](https://img.shields.io/badge/LINUX-.DEB-e95420?style=for-the-badge&logo=ubuntu&logoColor=white)](https://github.com/raminturne/peeky/releases/latest/download/Peeky-Linux-amd64.deb)
+[![Linux TAR.GZ](https://img.shields.io/badge/LINUX-.TAR.GZ-1f2328?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/raminturne/peeky/releases/latest/download/Peeky-Linux-x86_64.tar.gz)
+
 [فارسی](#فارسی)
 
 <img src="docs/hero.jpg" width="860" alt="Peeky resting at the top of the desktop">
@@ -24,35 +28,36 @@ catches your notifications, remembers what you copied, holds your files, and bli
 ## What it does
 
 - **Now playing.** Title, artist, cover, controls and a scrubber for whatever is playing on the system. Films and fullscreen games are left alone.
-- **Themes that move.** Liquid skins that drift at rest and flood with colour on the beat (or stay calm, if you switch that off). In **Venom** the pill itself turns to black goo.
-- **Notifications in one line.** Click to open that chat. While you are using the pill they wait beside it instead of taking it over. In the list they are piled per app, like on a phone.
+- **Themes that move.** Liquid skins that drift at rest and flood with colour on the beat (or stay calm, if you switch that off). In **Venom** the pill turns to black goo; in **Snow** a frosted snow ridge sits along the top edge with gentle falling snow that disappears when hidden.
+- **Notifications & one-click OTP / 2FA.** Incoming verification codes are detected automatically and get a one-click copy chip right on the pill. While you are using the pill, alerts wait beside it instead of taking it over.
+- **Pin Screenshot (`Ctrl+Alt+P`).** Drag a box around any region of your screen to float it always-on-top like Snipaste — scroll to zoom, `Ctrl+scroll` for opacity, right-click for copy / OCR / QR / save.
+- **Offline QR Scanner (`Ctrl+Alt+Q`).** Drag a box around any QR code on screen to decode links, text, or Wi-Fi credentials completely offline.
+- **Mini Command Bar (`Ctrl+Alt+Space`).** Quick launcher, live calculator, Gregorian / Shamsi / Qamari date converter, shutdown timer commands, and instant search across notes, passwords, and clipboard.
+- **Shutdown / Sleep / Restart Timer.** Schedule system shutdown, restart, or sleep with a live countdown right on the pill and a 60-second cancel warning.
+- **Customizable Toolbar & Right-Click Menus.** Drag icons directly on the top bar to reorder, merge them into collapsible branches (folders), or drop them into the dock to hide — plus full right-click context menus everywhere.
+- **Shamsi, Qamari & Gregorian Reminders.** Schedule exact date/time reminders in Persian (Shamsi), Hijri (Qamari), or Gregorian calendars.
 - **To your phone and back.** Click the phone button and scan the code: the phone gets a page (nothing to install) to take files from the shelf, send files and photos back, and pass text either way. Same Wi-Fi only; the link carries a random key and lasts until the phone leaves.
-- **One hover away.** Screenshot, text grab, clipboard history, quick note, passwords, timer, notifications, settings.
 - **Smart copy.** A copied link can be opened, a sum gets its answer, a date its twin in the other calendar (Gregorian ⇄ Shamsi), a colour its swatch.
 - **File shelf.** Drop files on the pill; up to five sit there side by side until you drag them out again.
 - **Timer.** Stays in sight while it runs, even over a fullscreen app.
 - **System at a glance.** Processor, memory, system drive, network speed, and graphics load and heat (NVIDIA), measured only while you look.
 - **Settings inside the island.** One panel with sections. No extra windows.
 
-On its first start Peeky says hello and shows a list of everything it can do; it stays in the settings under *What Peeky can do*. A click on a row tries the thing itself.
 And also:
 
 - **Quick notes.** `Ctrl+Alt+N` from anywhere, type one line, Enter. A time in the line (`call Ali in 20m`, `at 18:30 gym`, «۱۰ دقیقه دیگه چای») turns it into a reminder.
-- **Passwords.** Generate one, confirm, and it asks which site and which e-mail it is for. Stored encrypted with your Windows account (DPAPI); copies clear themselves from the clipboard after 30 seconds.
-- **Text grab.** `Ctrl+Alt+T`, drag a box, and the text in it is on your clipboard. English is read by Windows' own OCR; Persian by a bundled Tesseract. Nothing leaves your machine.
-- **Clipboard history** with images and pins.
+- **Passwords.** Generate one, edit site / username / password anytime, and store encrypted (Windows DPAPI / macOS Keychain / Linux user-only encrypted key); copies clear themselves from the clipboard after 30 seconds.
+- **Text grab.** `Ctrl+Alt+T`, drag a box, and the text in it is on your clipboard. English & Persian OCR completely offline — nothing leaves your machine.
+- **Clipboard history** with images, pins, screen-pin, OCR, and QR scan.
 - **Small signs.** A dot while the microphone or camera is in use, a line when the internet or a VPN goes up or down, Bluetooth devices and the charger.
 - **Downloads.** While the browser downloads, the pill shows how much has arrived and how fast.
-- **Updates itself.** New releases are downloaded, checked against the project's signing key, and installed when you step away (or with one click).
+- **Updates itself.** New releases are downloaded, checked against the project's signing key (on Windows), and installed when you step away or with one click.
 
 ## Install
 
-Download **[Peeky-Setup.exe](https://github.com/raminturne/peeky/releases/latest/download/Peeky-Setup.exe)** and run it.
-It installs for the current user only (no administrator prompt) and starts with Windows; both can be changed in the settings.
-
-Windows 10 or 11 with the WebView2 runtime (already part of Windows 11 and of current Windows 10).
-
-The installer is not code-signed, so Windows SmartScreen may ask once whether to run it.
+- **Windows (10 / 11):** Download **[Peeky-Setup.exe](https://github.com/raminturne/peeky/releases/latest/download/Peeky-Setup.exe)** (or portable **[Peeky-Portable.exe](https://github.com/raminturne/peeky/releases/latest/download/Peeky-Portable.exe)**). Installs for the current user without admin rights. Windows SmartScreen may ask once since the binary is not code-signed.
+- **macOS (Apple Silicon & Intel, macOS 12+):** Download **[Peeky-macOS-Universal.dmg](https://github.com/raminturne/peeky/releases/latest/download/Peeky-macOS-Universal.dmg)** and drag `Peeky.app` to Applications. On first launch, right-click → Open (or `xattr -cr /Applications/Peeky.app`) since it is ad-hoc signed.
+- **Linux (x86_64):** Download **[Peeky-Linux-amd64.deb](https://github.com/raminturne/peeky/releases/latest/download/Peeky-Linux-amd64.deb)** (`sudo apt install ./Peeky-Linux-amd64.deb`) or **[Peeky-Linux-x86_64.tar.gz](https://github.com/raminturne/peeky/releases/latest/download/Peeky-Linux-x86_64.tar.gz)**. Optional tools like `playerctl`, `wl-clipboard`/`xclip`, and `grim`+`slurp`/`gnome-screenshot` enable media, clipboard, and region capture features.
 
 ## Privacy
 
@@ -62,18 +67,18 @@ Notifications, clipboard contents, notes and passwords stay on your computer.
 
 ## Build it yourself
 
-```
+```bash
 cd src-tauri
-cargo build --release
+cargo build --release --locked
 ```
 
-The result is a single `peeky.exe` (about 5 MB). The installer is `installer/island.nsi` (NSIS).
-Every push is built by [GitHub Actions](.github/workflows/build.yml); a tag `vX.Y.Z` publishes a release.
+Every push is built for **Windows**, **macOS (Universal)**, and **Linux** by [GitHub Actions](.github/workflows/build.yml); pushing a tag `vX.Y.Z` publishes a multi-platform release.
 
 ## Platforms
 
-Windows today. A Linux version is being worked on; the backend talks to Windows directly for almost everything
-(notifications, media session, clipboard, the click-through window), so it is a port, not a rebuild.
+- **Windows:** Full native Win32 / WinRT backend (system notifications, OTP detection, WASAPI audio visualizer, OLE drag-and-drop shelf, DPAPI vault, WinRT OCR, native GDI screen pin & region selector, signed auto-updater).
+- **macOS:** Universal binary (Apple Silicon + Intel) with transparent Accessory window, CoreGraphics cursor tracking, Keychain-backed vault, `screencapture` region snip / QR / OCR / floating pins, AppleScript media & volume, LaunchAgent login item, system monitor, and Phone Beam.
+- **Linux:** Native GTK / WebKitGTK build with X11/Wayland support, PipeWire/PulseAudio volume, MPRIS (`playerctl`) media, `/proc` system monitor, `systemctl` power timer, clipboard history, region snip / QR / OCR / floating pins, and Phone Beam.
 
 ## License
 
@@ -85,30 +90,27 @@ Windows today. A Linux version is being worked on; the backend talks to Windows 
 
 ## فارسی
 
-**Peeky یک جزیرهٔ کوچک و زنده برای ویندوز است.** یک قرص کوچک بالای صفحه که آهنگ در حال پخش را نشان می‌دهد،
-نوتیفیکیشن‌ها را می‌گیرد، چیزهایی که کپی کرده‌ای یادش می‌ماند، فایل‌هایت را نگه می‌دارد و بین این کارها پلک می‌زند.
+**Peeky یک جزیرهٔ کوچک و زنده برای ویندوز، مک و لینوکس است.** یک قرص کوچک بالای صفحه که آهنگ در حال پخش را نشان می‌دهد،
+نوتیفیکیشن‌ها و کدهای تأیید (OTP) را می‌گیرد، چیزهایی که کپی کرده‌ای یادش می‌ماند، اسکرین‌شات پین می‌کند، فایل‌هایت را نگه می‌دارد و بین این کارها پلک می‌زند.
 
 ### امکانات
 
-- **پخش موزیک:** نام آهنگ، خواننده، کاور، دکمه‌های کنترل و نوار جلو و عقب بردن. با فیلم و بازی تمام‌صفحه کاری ندارد.
-- **تم‌های متحرک:** کموهای مایع که آرام حرکت می‌کنند و با ضرب آهنگ پر از رنگ می‌شوند (می‌شود واکنش به موزیک را خاموش کرد).
-- **ونوم:** خود جزیره به لجن سیاه زنده تبدیل می‌شود.
-- **نوتیفیکیشن در یک خط:** با کلیک همان چت باز می‌شود. وقتی مشغول کار با جزیره‌ای، کنار آن منتظر می‌ماند.
-- **کپی هوشمند:** لینکِ کپی‌شده باز می‌شود، حساب جواب می‌گیرد، تاریخ میلادی و شمسی به هم تبدیل می‌شوند.
-- **نگه‌داشتن فایل:** فایل را روی جزیره رها کن؛ کنار هم می‌مانند تا دوباره بیرونشان بکشی.
-- **یادداشت سریع:** `Ctrl+Alt+N` از هر جا. اگر در متن زمان باشد («۱۰ دقیقه دیگه چای») یادآور می‌شود.
-- **رمزها:** رمز می‌سازد، سایت و ایمیل را می‌پرسد و ذخیره می‌کند (رمزنگاری‌شده با حساب ویندوز).
-- **خواندن متن از صفحه:** `Ctrl+Alt+T`، دور متن کادر بکش؛ انگلیسی و فارسی. همه‌چیز روی سیستم خودت انجام می‌شود.
-- **انتقال با گوشی:** دکمهٔ گوشی را بزن و کد را اسکن کن. بدون نصب برنامه، فایل و عکس و متن بین گوشی و کامپیوتر جابه‌جا می‌شود (فقط روی همان وای‌فای).
-- **نمای سیستم:** پردازنده، حافظه، درایو ویندوز، سرعت شبکه و کارت گرافیک.
-- **تایمر، تاریخچهٔ کپی با عکس، نشانگر میکروفون و دوربین، وضعیت اینترنت و VPN، پیشرفت دانلود.**
-- **راهنمای داخل برنامه:** بار اول خودش فهرست قابلیت‌ها را نشان می‌دهد؛ بعداً از تنظیمات، «What Peeky can do».
-- **آپدیت خودکار:** نسخهٔ جدید دانلود، با کلید پروژه بررسی و وقتی پای سیستم نیستی نصب می‌شود.
+- **تشخیص و کپی یک‌کلیکی کد تأیید (OTP / 2FA):** کدهای ورود را در نوتیفیکیشن‌ها تشخیص می‌دهد و دکمهٔ کپی سریع مستقیم روی جزیره نشان می‌دهد.
+- **پین اسکرین‌شات (`Ctrl+Alt+P`):** مثل Snipaste هر بخش صفحه را با کادر کشیدن روی همه پنجره‌ها سنجاق کن (اسکرول برای زوم، `Ctrl+اسکرول` برای شفافیت).
+- **اسکن آفلاین QR Code (`Ctrl+Alt+Q`):** با کادر کشیدن دور هر QR روی صفحه، لینک، متن یا رمز وای‌فای را آفلاین بخوان و کپی کن.
+- **نوار فرمان سریع (`Ctrl+Alt+Space`):** ماشین‌حساب، تبدیل تاریخ شمسی/قمری/میلادی، تایمر خاموشی و جستجوی فوری در یادداشت‌ها، رمزها و کلیپ‌بورد.
+- **تایمر خاموش کردن سیستم:** زمان‌بندی خاموشی، ری‌استارت یا اسلیپ با شمارش معکوس زنده روی جزیره و هشدار لغو در ۶۰ ثانیه پایانی.
+- **یادآور دقیق با تقویم شمسی، قمری و میلادی:** تنظیم یادآور با انتخاب تاریخ و ساعت دقیق شمسی، قمری یا میلادی.
+- **شخصی‌سازی مستقیم نوار ابزار و کلیک راست همه‌جا:** آیکون‌های پنل بالا را مستقیم با درگ‌دراپ جابه‌جا کن، در شاخه (پوشه) بگذار یا مخفی کن؛ به همراه منوی کلیک راست کامل روی همه بخش‌ها.
+- **تم‌های متحرک و تم برف (Snow):** تم‌های مایع واکنش‌گر به موزیک، ونوم و تم جدید **برف** با لایه برف روی لبهٔ بالا و ریزش برف از بالا به پایین (که هنگام مخفی شدن جزیره کاملاً ناپدید می‌شود).
+- **مدیریت رمزها:** ساخت رمز، ویرایش کامل هر سه فیلد (سایت، نام کاربری، رمز) و ذخیره‌سازی رمزنگاری‌شده با پاک‌سازی خودکار کلیپ‌بورد بعد از ۳۰ ثانیه.
+- **پخش موزیک، انتقال با گوشی (بدون نصب اپ)، نمای سیستم، خواندن متن از صفحه (OCR انگلیسی و فارسی)، تاریخچه کلیپ‌بورد، قفسه فایل و تایمر.**
 
 ### نصب
 
-فایل **[Peeky-Setup.exe](https://github.com/raminturne/peeky/releases/latest/download/Peeky-Setup.exe)** را دانلود و اجرا کن.
-فقط برای کاربر فعلی نصب می‌شود و دسترسی ادمین نمی‌خواهد.
+- **ویندوز:** فایل **[Peeky-Setup.exe](https://github.com/raminturne/peeky/releases/latest/download/Peeky-Setup.exe)** یا نسخهٔ پرتابل **[Peeky-Portable.exe](https://github.com/raminturne/peeky/releases/latest/download/Peeky-Portable.exe)** را دانلود و اجرا کن.
+- **مک (Apple Silicon و Intel):** فایل **[Peeky-macOS-Universal.dmg](https://github.com/raminturne/peeky/releases/latest/download/Peeky-macOS-Universal.dmg)** را دانلود کرده و `Peeky.app` را به Applications بکش.
+- **لینوکس:** بستهٔ **[Peeky-Linux-amd64.deb](https://github.com/raminturne/peeky/releases/latest/download/Peeky-Linux-amd64.deb)** یا آرشیو پرتابل **[Peeky-Linux-x86_64.tar.gz](https://github.com/raminturne/peeky/releases/latest/download/Peeky-Linux-x86_64.tar.gz)** را دانلود کن.
 
 ### حریم خصوصی
 

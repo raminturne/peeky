@@ -1,12 +1,15 @@
-// Quick notes (plain JSON) and the password vault (encrypted for this Windows account with DPAPI).
+// Quick notes (plain JSON) and the password vault (DPAPI on Windows, Keychain/keyfile + authenticated encryption on macOS/Linux).
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+#[cfg(windows)]
 use windows::core::w;
+#[cfg(windows)]
 use windows::Win32::Foundation::{LocalFree, HLOCAL};
+#[cfg(windows)]
 use windows::Win32::Security::Cryptography::*;
 
 use crate::{clip, sys};
@@ -116,14 +119,17 @@ const ENTROPY: &[u8] = b"island.vault.v1";
 fn vault_file() -> PathBuf {
     sys::data_dir().join("vault.bin")
 }
+#[cfg(windows)]
 fn blob(data: &[u8]) -> CRYPT_INTEGER_BLOB {
     CRYPT_INTEGER_BLOB { cbData: data.len() as u32, pbData: data.as_ptr() as *mut u8 }
 }
+#[cfg(windows)]
 unsafe fn take(out: CRYPT_INTEGER_BLOB) -> Vec<u8> {
     let v = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
     let _ = LocalFree(Some(HLOCAL(out.pbData as *mut _)));
     v
 }
+#[cfg(windows)]
 fn protect(data: &[u8]) -> Option<Vec<u8>> {
     unsafe {
         let mut out = CRYPT_INTEGER_BLOB::default();
@@ -131,12 +137,142 @@ fn protect(data: &[u8]) -> Option<Vec<u8>> {
         Some(take(out))
     }
 }
+#[cfg(windows)]
 fn unprotect(data: &[u8]) -> Option<Vec<u8>> {
     unsafe {
         let mut out = CRYPT_INTEGER_BLOB::default();
         CryptUnprotectData(&blob(data), None, Some(&blob(ENTROPY)), None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut out).ok()?;
         Some(take(out))
     }
+}
+
+#[cfg(not(windows))]
+fn fill_random(buf: &mut [u8]) -> bool {
+    use std::io::Read;
+    std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(buf)).is_ok()
+}
+#[cfg(not(windows))]
+fn unix_vault_key() -> Option<[u8; 32]> {
+    use std::os::unix::fs::PermissionsExt;
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(out) = std::process::Command::new("security")
+            .args(["find-generic-password", "-s", "com.peeky.app", "-a", "vault-key", "-w"])
+            .output()
+        {
+            if out.status.success() {
+                if let Some(bytes) = sys::unb64(&String::from_utf8_lossy(&out.stdout)) {
+                    if bytes.len() == 32 {
+                        let mut k = [0u8; 32];
+                        k.copy_from_slice(&bytes);
+                        return Some(k);
+                    }
+                }
+            }
+        }
+    }
+    let key_path = sys::data_dir().join("vault.key");
+    if let Ok(raw) = std::fs::read(&key_path) {
+        if raw.len() == 32 {
+            let mut k = [0u8; 32];
+            k.copy_from_slice(&raw);
+            return Some(k);
+        }
+    }
+    let mut k = [0u8; 32];
+    if !fill_random(&mut k) {
+        return None;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let b64k = sys::b64(&k);
+        if std::process::Command::new("security")
+            .args(["add-generic-password", "-U", "-s", "com.peeky.app", "-a", "vault-key", "-w", &b64k])
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+        {
+            return Some(k);
+        }
+    }
+    if std::fs::write(&key_path, &k).is_ok() {
+        let _ = std::fs::set_permissions(&key_path, std::fs::Permissions::from_mode(0o600));
+        return Some(k);
+    }
+    None
+}
+#[cfg(not(windows))]
+fn hmac_sha256(key: &[u8; 32], parts: &[&[u8]]) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    let (mut ipad, mut opad) = ([0x36u8; 64], [0x5cu8; 64]);
+    for i in 0..32 {
+        ipad[i] ^= key[i];
+        opad[i] ^= key[i];
+    }
+    let mut inner = Sha256::new();
+    inner.update(ipad);
+    for p in parts {
+        inner.update(p);
+    }
+    let mut outer = Sha256::new();
+    outer.update(opad);
+    outer.update(inner.finalize());
+    outer.finalize().into()
+}
+#[cfg(not(windows))]
+fn xor_stream(key: &[u8; 32], nonce: &[u8; 16], data: &[u8]) -> Vec<u8> {
+    use sha2::{Digest, Sha256};
+    let mut out = Vec::with_capacity(data.len());
+    for (idx, chunk) in data.chunks(32).enumerate() {
+        let mut h = Sha256::new();
+        h.update(key);
+        h.update(nonce);
+        h.update(ENTROPY);
+        h.update((idx as u64).to_le_bytes());
+        let mask = h.finalize();
+        for (i, &b) in chunk.iter().enumerate() {
+            out.push(b ^ mask[i]);
+        }
+    }
+    out
+}
+#[cfg(not(windows))]
+fn protect(data: &[u8]) -> Option<Vec<u8>> {
+    use std::os::unix::fs::PermissionsExt;
+    let key = unix_vault_key()?;
+    let mut nonce = [0u8; 16];
+    if !fill_random(&mut nonce) {
+        return None;
+    }
+    let ct = xor_stream(&key, &nonce, data);
+    let mac = hmac_sha256(&key, &[b"PKV2", &nonce, &ct]);
+    let mut out = Vec::with_capacity(4 + 16 + ct.len() + 32);
+    out.extend_from_slice(b"PKV2");
+    out.extend_from_slice(&nonce);
+    out.extend_from_slice(&ct);
+    out.extend_from_slice(&mac);
+    let _ = std::fs::set_permissions(vault_file(), std::fs::Permissions::from_mode(0o600));
+    Some(out)
+}
+#[cfg(not(windows))]
+fn unprotect(data: &[u8]) -> Option<Vec<u8>> {
+    if data.len() < 4 + 16 + 32 || &data[..4] != b"PKV2" {
+        return None;
+    }
+    let key = unix_vault_key()?;
+    let mut nonce = [0u8; 16];
+    nonce.copy_from_slice(&data[4..20]);
+    let ct = &data[20..data.len() - 32];
+    let want_mac = &data[data.len() - 32..];
+    let got_mac = hmac_sha256(&key, &[b"PKV2", &nonce, ct]);
+    let mut diff = 0u8;
+    for i in 0..32 {
+        diff |= got_mac[i] ^ want_mac[i];
+    }
+    if diff != 0 {
+        return None;
+    }
+    Some(xor_stream(&key, &nonce, ct))
 }
 /// Reads the vault file. Only a file that is really not there counts as an empty vault: any other failure
 /// (the file busy for a moment, a disk hiccup) is tried again, and if it keeps failing the vault is treated
@@ -305,8 +441,13 @@ pub fn generate(len: usize, symbols: bool) -> String {
         let limit = 256 - (256 % set.len());
         loop {
             let mut b = [0u8; 1];
+            #[cfg(windows)]
             unsafe {
                 let _ = BCryptGenRandom(None, &mut b, BCRYPT_USE_SYSTEM_PREFERRED_RNG);
+            }
+            #[cfg(not(windows))]
+            {
+                let _ = fill_random(&mut b);
             }
             if (b[0] as usize) < limit {
                 return set[b[0] as usize % set.len()];
