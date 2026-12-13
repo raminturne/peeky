@@ -16,7 +16,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   width: 84px; height: var(--h); border-radius: calc(var(--h) / 2);
   background: #000; overflow: hidden;
   box-shadow: 0 4px 18px rgba(0, 0, 0, .4), inset 0 0 0 1px rgba(255, 255, 255, .08);
-  transition: width .5s var(--spring), transform .35s var(--spring), height .25s var(--ease);
+  transition: width .32s var(--spring), transform .28s var(--spring), height .22s var(--ease);
   will-change: width;
 }
 #island.hover { transform: translateX(-50%) scale(1.035); }
@@ -34,7 +34,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   position: absolute; top: 6px; left: 50%; width: 120px; height: calc(var(--h) + 4px); margin-left: -60px;
   border-radius: 40px; filter: blur(22px); opacity: 0; pointer-events: none;
   background: linear-gradient(90deg, var(--c1), var(--c2), var(--c3));
-  transition: width .5s var(--spring), margin-left .5s var(--spring);
+  transition: width .32s var(--spring), margin-left .32s var(--spring);
 }
 
 /* the music night sky (gradient + lights + stars are painted on this canvas) */
@@ -55,10 +55,10 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .view {
   position: absolute; top: 0; left: 50%; height: var(--h);
   display: flex; align-items: center; gap: 8px; padding: 0 6px; white-space: nowrap;
-  opacity: 0; transform: translateX(-50%) scale(.88); filter: blur(7px); pointer-events: none;
-  transition: opacity .18s, transform .4s var(--spring), filter .22s;
+  opacity: 0; transform: translateX(-50%) scale(.92); filter: blur(3px); pointer-events: none;
+  transition: opacity .15s, transform .28s var(--spring), filter .16s;
 }
-.view.on { opacity: 1; transform: translateX(-50%); filter: none; pointer-events: auto; transition-delay: .09s; }
+.view.on { opacity: 1; transform: translateX(-50%); filter: none; pointer-events: auto; transition-delay: .04s; }
 
 .dim { color: var(--dim); font-size: 12px; }
 .strong { font-weight: 600; }
@@ -369,6 +369,8 @@ body.daylight #island .sep { background: rgba(24, 34, 47, .25); }
 /* ------------------------------------------------ a notification waiting beside a pill that is in use */
 #side { position: absolute; top: 12px; height: 28px; border-radius: 14px; background: #000; box-shadow: 0 3px 12px rgba(0, 0, 0, .4), inset 0 0 0 1px rgba(255, 255, 255, .1); display: flex; align-items: center; gap: 6px; padding: 0 3px; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; opacity: 0; transform: translateX(-14px) scale(.85); pointer-events: none; transition: opacity .18s, transform .35s var(--spring), left .5s var(--spring); cursor: pointer; }
 #side.on { opacity: 1; transform: none; pointer-events: auto; }
+#side.below, body.icons-lg #side.below { top: calc(var(--h) + 14px); left: 50%; transform: translateX(-50%) translateY(-6px) scale(.92); z-index: 8; }
+#side.below.on, body.icons-lg #side.below.on { transform: translateX(-50%); }
 #side .ic { flex: none; width: 22px; height: 22px; border-radius: 50%; background: linear-gradient(135deg, #7c5cff, #22d3ee) center / cover; display: grid; place-items: center; font-size: 11px; }
 #side span { overflow: hidden; text-overflow: ellipsis; padding-right: 7px; }
 #side:hover { background: #161616; }
@@ -777,6 +779,21 @@ body:not(.icons-lg) #pill-dock { top: 50px; }
 
 /* ------------------------------------------------ the small player */
 [data-view="mini"] { gap: 8px; padding: 0 10px 0 6px; }
+
+/* ------------------------------------------------ tactile feedback, keyboard focus & reduced motion */
+.dock-slot:active, .pwr-go:active, .rem-acts button:active, .ve-acts button:active, #stack-clear:active { transform: scale(.93); }
+.ctx-item:active { transform: scale(.98); background: rgba(255, 255, 255, .2); }
+.ctx-item.kb-focus { background: rgba(255, 255, 255, .16); color: #fff; }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid rgba(255, 255, 255, .72); outline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  #island, #glow, .view, #side, #stack, #pill-dock, #ctx-menu, #ctx-sub, .row, .ib {
+    transition-duration: .01ms !important;
+    transition-delay: 0ms !important;
+    animation-duration: .01ms !important;
+  }
+  .view { filter: none !important; transform: translateX(-50%) !important; }
+}
 
 /* ------------------------------------------------ Persian / Arabic: the line is mirrored */
 [data-view="notif"][dir="rtl"] { padding: 0 7px 0 12px; }

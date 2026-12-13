@@ -120,11 +120,24 @@ const st = {
   stickUntil: 0, hudQuiet: false, missed: 0, later: [], smallPlayer: false, announceUntil: 0, cmdArm: '', cmdArmAt: 0,
 };
 // the window takes the mouse only while the cursor is on the island (or a text field is open)
-let mouseSent = null;
+let mouseSent = null, lastHitboxKey = '';
 function syncMouse(force) {
   const want = st.hover || (st.typing && !st.parked) || st.dragOut || st.tbDragging;
   if (force || want !== mouseSent) { mouseSent = want; window.qazi.setInteractive(want); }
 }
+function syncHitbox() {
+  let l = 0, t = 0, r = 0, b = 0;
+  const vw = Math.round(window.innerWidth || 780), vh = Math.round(window.innerHeight || 470);
+  if (!st.tucked) {
+    const cx = vw / 2;
+    const w = Math.max(island.clientWidth || 0, Number(island.dataset.w) || 84);
+    const h = st.iconSize === 'large' ? 42 : 36;
+    l = Math.round(cx - w / 2); t = 0; r = Math.round(cx + w / 2); b = 8 + h;
+  }
+  const key = `${l},${t},${r},${b},${vw},${vh}`;
+  if (key !== lastHitboxKey) { lastHitboxKey = key; window.qazi.setHitbox(l, t, r, b, vw, vh); }
+}
+window.addEventListener('resize', syncHitbox);
 let mouseBeat = 0;
 setInterval(() => { if (mouseSent || ++mouseBeat % 4 === 0) syncMouse(true); }, 500);      // repeated, so one lost message can never leave the pill unclickable
 const timer = { left: 25 * 60000, endAt: 0, running: false, done: false };
@@ -149,8 +162,8 @@ function pickView() {
   if (st.shelfOn && st.shelf.length && !st.heldHidden) return 'held';      // held files stay on the pill until they are taken out
   const m = st.media;
   if (musicOn() && !st.menuMode && (m.playing || now - st.pausedAt < 12000)) return st.smallPlayer && !st.hover && now - st.leftAt > 500 && now > st.announceUntil ? 'mini' : 'media';
-  if (st.hover && now - st.enteredAt > 130) return 'tools';
-  if ((st.hover || now - st.leftAt < 380) && cur === 'tools') return 'tools';
+  if (st.hover) return 'tools';
+  if ((st.hover || now - st.leftAt < 750) && cur === 'tools') return 'tools';
   return 'idle';
 }
 const dragging = () => st.shelfOn && Date.now() - st.dragAt < 350;
@@ -158,11 +171,21 @@ let stopAuraNow = null;
 function updateTuck() {
   const now = Date.now();
   const want = !st.force && (st.full || (st.autoHide && st.covered));
-  // dwelling on the very top edge of the screen peeks the island back out
-  if (want && st.tucked && st.peekSince && now - st.peekSince > 350) { st.revealUntil = now + 1400; st.peekSince = 0; st.peeked = now; }
+  // dwelling on the very top edge of the screen peeks the island back out and immediately locks hover open
+  if (want && st.tucked && st.peekSince && now - st.peekSince > 25) {
+    st.revealUntil = now + 2200;
+    st.peekSince = 0;
+    st.peeked = now;
+    st.enteredAt = 0;
+    st.shy = null;
+    if (!st.hover) {
+      st.hover = true;
+      syncMouse();
+    }
+  }
   // a shutdown hours away must not hold the pill over your windows: it shows in the last five minutes
   const pwrShow = st.power.active && (st.power.endMs ? st.power.endMs - now : st.power.leftMs) <= (st.full ? 60000 : 300000);
-  const reveal = st.notif || now < st.volUntil || (now < st.hudUntil && !st.hudQuiet) || dragging() || st.dragOut || st.tbDragging || st.ctxOpen || st.scrubbing || st.hover || st.typing || timer.running || pwrShow || (st.shelfOn && st.shelf.length && !st.full) || st.stackOpen || st.manual === 'gen' || now < st.stickUntil || now < st.revealUntil || now < st.holdUntil || (!st.tucked && now - st.leftAt < 900);   // a running timer stays on screen, fullscreen or not
+  const reveal = st.notif || now < st.volUntil || (now < st.hudUntil && !st.hudQuiet) || dragging() || st.dragOut || st.tbDragging || st.ctxOpen || st.scrubbing || st.hover || st.typing || timer.running || pwrShow || (st.shelfOn && st.shelf.length && !st.full) || st.stackOpen || st.manual === 'gen' || now < st.stickUntil || now < st.revealUntil || now < st.holdUntil || (!st.tucked && now - st.leftAt < 1200);   // a running timer stays on screen, fullscreen or not
   const tucked = !!(want && !reveal);
   island.classList.toggle('full', st.full);
   if (tucked !== st.tucked) {
@@ -173,6 +196,10 @@ function updateTuck() {
     if (tucked) {
       if (stopAuraNow) stopAuraNow();
       if (st.hover) { st.hover = false; island.classList.remove('hover'); syncMouse(); }
+      syncHitbox();
+    } else {
+      syncHitbox();
+      evalHover(st.cx, st.cy);    // the cursor may already be resting where the pill lands
     }
   }
 }
@@ -200,9 +227,9 @@ function render() {
   if (st.ctxOpen && !st.hover && !st.tbDragging && now - st.leftAt > 1100) closeCtx();
   if (st.stackOpen && !st.hover && now - st.movedAt < 1000 && nearPanel()) st.leftAt = now;
   if (st.hover && st.stickUntil - now < 4500) st.stickUntil = 0;      // the pointer got there (the pill takes half a second to shrink)
-  const sticky = st.stackKind === 'vault' || st.stackKind === 'beam' || st.stackKind === 'cmd' || (st.stackKind === 'notes' && st.remOpen);
-  if (st.stackOpen && !sticky && away && now - st.leftAt > 900) setStack(false);
-  if (away && !st.stackOpen && now - st.leftAt > 380 && now > st.stickUntil && st.manual !== 'gen') st.manual = null;
+  const sticky = st.stackKind === 'vault' || st.stackKind === 'beam' || st.stackKind === 'cmd' || st.stackKind === 'settings' || st.stackKind === 'power' || st.stackKind === 'mon' || (st.stackKind === 'notes' && st.remOpen);
+  if (st.stackOpen && !sticky && away && now - st.leftAt > 1100) setStack(false);
+  if (away && !st.stackOpen && now - st.leftAt > 750 && now > st.stickUntil && st.manual !== 'gen') st.manual = null;
   const viz = st.media.playing && musicOn() && st.visuals;
   if (viz !== st.vizOn) { st.vizOn = viz; window.qazi.setViz(viz); }
   updateTuck();
@@ -218,12 +245,14 @@ function render() {
     views[v].classList.add('on');
     cur = v;
   }
-  const w = clamp(Math.ceil(views[cur].offsetWidth), 70, 720);
+  const maxW = Math.min(720, Math.max(120, Math.floor((window.innerWidth || 780) - 16)));
+  const w = clamp(Math.ceil(views[cur].offsetWidth), 70, maxW);
   if (island.dataset.w !== String(w)) {
     island.dataset.w = w;
     island.style.width = w + 'px';
     glow.style.width = w + 50 + 'px'; glow.style.marginLeft = -(w + 50) / 2 + 'px';
     if (sideN) placeSide();
+    syncHitbox();
   }
   if (st.cx !== undefined) { arrive(); hoverNow(); }      // the pill may have grown or shrunk under a resting cursor
   else foot = footOf();
@@ -240,17 +269,27 @@ setInterval(() => {
 }, 70);
 
 // ------------------------------------------------------------ cursor: hover + click-through
+// Convert host cursor events via normalized window ratios (nx/ny) so Windows TextScaleFactor / WebView2 zoom never shifts hitboxes.
+const toCss = (p) => (p && typeof p.nx === 'number'
+  ? { x: p.nx * window.innerWidth, y: p.ny * window.innerHeight }
+  : { x: p.x, y: p.y });
 let nativeCursorSeen = false;
-window.qazi.onCursor(({ x, y }) => { nativeCursorSeen = true; st.cx = x; st.cy = y; st.movedAt = Date.now(); evalHover(x, y); });
+window.qazi.onCursor((p) => { const { x, y } = toCss(p); nativeCursorSeen = true; st.cx = x; st.cy = y; st.movedAt = Date.now(); evalHover(x, y); });
 document.addEventListener('pointermove', (e) => { if (!nativeCursorSeen) { st.cx = e.clientX; st.cy = e.clientY; st.movedAt = Date.now(); evalHover(e.clientX, e.clientY); } }, { passive: true });
 document.addEventListener('mouseleave', () => { if (!nativeCursorSeen) { st.cx = -999; st.cy = -999; evalHover(-999, -999); } });
+let peekT = 0;
 function evalHover(x, y) {
   if (x === undefined) return;
   const jumped = Math.hypot(x - st.lx, y - st.ly); st.lx = x; st.ly = y;
-  if (st.tucked) {     // stay click-through; only a still rest on the top edge brings it back (not a dash to a browser tab)
-    const inZone = Math.abs(x - window.innerWidth / 2) < 60 && y <= 2;
-    if (!inZone) st.peekSince = 0;
-    else if (!st.peekSince || Math.hypot(x - st.peekAt[0], y - st.peekAt[1]) > 4) { st.peekSince = Date.now(); st.peekAt = [x, y]; }
+  if (st.tucked) {     // stay click-through; touching the top edge brings it out immediately
+    const inZone = Math.abs(x - window.innerWidth / 2) < 110 && y <= 10;
+    if (!inZone) { st.peekSince = 0; clearTimeout(peekT); }
+    else if (!st.peekSince) {
+      st.peekSince = Date.now();
+      st.peekAt = [x, y];
+      clearTimeout(peekT);
+      peekT = setTimeout(() => { if (st.tucked && st.peekSince) render(); }, 30);
+    }
     return;
   }
   if (hoverNow()) render();
@@ -259,10 +298,23 @@ function evalHover(x, y) {
 }
 function hoverNow() {
   const x = st.cx, y = st.cy, r = island.getBoundingClientRect();
-  let inside = x >= r.left - 6 && x <= r.right + 6 && y >= r.top - 10 && y <= r.bottom + 8;
-  if (!inside && st.stackOpen) {      // the stack and the gap leading to it count as "on the island"
+  // Hysteresis cushion: wider tolerance once already hovered so slight mouse drift never snaps the pill shut.
+  const padX = st.hover ? 34 : 16;
+  const padB = st.hover ? 30 : 14;
+  // Also union with the expected landed pill rect so mid-animation untucking never drops hover.
+  const cx = window.innerWidth / 2;
+  const targetW = Math.max(r.width, Number(island.dataset.w) || 84);
+  const pillH = st.iconSize === 'large' ? 42 : 36;
+  const landedBottom = 8 + pillH;
+  const inLive = x >= r.left - padX && x <= r.right + padX && y >= 0 && y <= r.bottom + padB;
+  const inLanded = x >= cx - targetW / 2 - padX && x <= cx + targetW / 2 + padX && y >= 0 && y <= landedBottom + padB;
+  let inside = inLive || inLanded;
+  if (!inside && st.stackOpen) {      // the stack and the bridge corridor leading to it count as "on the island"
     const s = stackEl.getBoundingClientRect();
-    inside = x >= s.left - 4 && x <= s.right + 4 && y >= r.bottom && y <= s.bottom + 10;
+    const spX = st.hover ? 30 : 10, spB = st.hover ? 30 : 14;
+    const inStack = x >= s.left - spX && x <= s.right + spX && y >= r.bottom && y <= s.bottom + spB;
+    const inBridge = y >= 0 && y <= s.top + 12 && x >= Math.min(r.left, s.left) - spX && x <= Math.max(r.right, s.right) + spX;
+    inside = inStack || inBridge;
   }
   if (!inside && st.tbDragging) {
     const d = $('#pill-dock');
@@ -273,13 +325,20 @@ function hoverNow() {
   }
   if (!inside && st.ctxOpen) {
     const m = $('#ctx-menu'), sb = $('#ctx-sub');
-    if (m && m.classList.contains('on')) {
-      const mr = m.getBoundingClientRect();
+    const mOn = m && m.classList.contains('on'), sbOn = sb && sb.classList.contains('on');
+    let mr = null, sr = null;
+    if (mOn) {
+      mr = m.getBoundingClientRect();
       inside = x >= mr.left - 8 && x <= mr.right + 8 && y >= Math.min(r.bottom, mr.top - 8) && y <= mr.bottom + 8;
     }
-    if (!inside && sb && sb.classList.contains('on')) {
-      const sr = sb.getBoundingClientRect();
+    if (!inside && sbOn) {
+      sr = sb.getBoundingClientRect();
       inside = x >= sr.left - 10 && x <= sr.right + 10 && y >= sr.top - 8 && y <= sr.bottom + 8;
+    }
+    if (!inside && mr && sr) {
+      const gapL = Math.min(mr.right, sr.right) - 4, gapR = Math.max(mr.left, sr.left) + 4;
+      const gapT = Math.min(mr.top, sr.top) - 6, gapB = Math.max(mr.bottom, sr.bottom) + 6;
+      inside = x >= gapL && x <= gapR && y >= gapT && y <= gapB;
     }
   }
   if (!inside && sideN) { const s = side.getBoundingClientRect(); inside = x >= s.left - 8 && x <= s.right + 4 && y >= s.top - 6 && y <= s.bottom + 6; }
@@ -292,23 +351,35 @@ function hoverNow() {
   st.hover = inside;
   island.classList.toggle('hover', inside && !st.stackOpen && !st.typing && !st.ctxOpen);
   syncMouse();
-  if (inside) st.enteredAt = st.hoverAt = Date.now(); else st.leftAt = Date.now();
+  if (inside) st.enteredAt = st.hoverAt = Date.now();
+  else st.leftAt = Date.now();
   return true;
 }
 
 // Every press that Windows delivers to the island is announced here too. If the page's own event for it never
 // arrives (it has happened: the pill looked alive but ignored clicks), the click is carried out anyway.
-let lastDown = 0, lostClicks = 0;
+let lastDown = 0, lastCtxEv = 0, lostClicks = 0;
 document.addEventListener('pointerdown', () => { lastDown = performance.now(); }, true);
-window.qazi.onPress(({ x, y }) => {
+document.addEventListener('contextmenu', () => { lastCtxEv = performance.now(); }, true);
+window.qazi.onPress((p) => {
+  const { x, y } = toCss(p);
   const at = performance.now();
   setTimeout(() => {
-    if (Math.abs(lastDown - at) < 700 || st.dragOut || st.tbDragging) return;
+    if (Math.abs(lastDown - at) < 400 || st.dragOut || st.tbDragging) return;
     const el = document.elementFromPoint(x, y);
     window.qazi.lostClick(`#${++lostClicks} at ${Math.round(x)},${Math.round(y)} on ${el ? el.tagName + '#' + el.id : 'nothing'} view=${cur}`);
     const target = el && el.closest('button, .ctx-item, .row, [data-view="notif"], [data-view="vol"], [data-view="hud"], .hf, #side, #t-date, #i-power, input, select');
     if (target) { if (target.tagName === 'INPUT' || target.tagName === 'SELECT') target.focus(); else target.click(); }
-  }, 260);
+  }, 95);
+});
+window.qazi.onRPress((p) => {
+  const { x, y } = toCss(p);
+  const at = performance.now();
+  setTimeout(() => {
+    if (Math.abs(lastCtxEv - at) < 400 || st.dragOut || st.tbDragging) return;
+    const el = document.elementFromPoint(x, y);
+    if (el) el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2 }));
+  }, 95);
 });
 window.qazi.onRelease(() => { setTimeout(() => { if (st.scrubbing) endScrub(true); }, 120); });   // a scrub whose mouse-up went elsewhere
 
@@ -440,8 +511,16 @@ let sideN = null, sideT = 0;
 const inUse = () => !st.tucked && (st.stackOpen || st.typing || !!st.manual || (st.hover && cur === 'tools'));
 function placeSide() {
   const w = island.clientWidth;
-  side.style.left = `calc(50% + ${w / 2 + 8}px)`;
-  side.style.maxWidth = Math.max(30, 390 - w / 2 - 14) + 'px';
+  const avail = 390 - w / 2 - 14;
+  if (avail < 110) {
+    side.classList.add('below');
+    side.style.left = '';
+    side.style.maxWidth = '240px';
+  } else {
+    side.classList.remove('below');
+    side.style.left = `calc(50% + ${w / 2 + 8}px)`;
+    side.style.maxWidth = avail + 'px';
+  }
 }
 function sideShow(n) {
   sideN = n;
@@ -856,13 +935,17 @@ function renderBranch(gid) {
 
 // ------------------------------------------------------------ universal right-click context menu
 const ctxMenu = $('#ctx-menu'), ctxSub = $('#ctx-sub');
+let ctxSubCloseT = 0;
+ctxSub.addEventListener('mouseenter', () => { clearTimeout(ctxSubCloseT); });
 function closeCtxSub() {
+  clearTimeout(ctxSubCloseT);
   ctxSub.classList.remove('on');
   ctxSub.textContent = '';
   $$('#ctx-menu .ctx-item.open').forEach((el) => el.classList.remove('open'));
 }
 function closeCtx() {
   if (!st.ctxOpen) return;
+  clearTimeout(ctxSubCloseT);
   st.ctxOpen = false; st.ctxView = null;
   ctxMenu.classList.remove('on'); ctxMenu.textContent = '';
   closeCtxSub();
@@ -885,7 +968,8 @@ function fillCtxList(container, items, isSub) {
     b.querySelector('.ctx-lbl').textContent = it.label;
     if (it.key && !it.sub) b.querySelector('.ctx-k').textContent = it.key;
     if (it.sub && !isSub) {
-      const openSub = () => {
+      b._openSub = () => {
+        clearTimeout(ctxSubCloseT);
         $$('#ctx-menu .ctx-item.open').forEach((el) => el.classList.remove('open'));
         b.classList.add('open');
         fillCtxList(ctxSub, it.sub, true);
@@ -897,10 +981,15 @@ function fillCtxList(container, items, isSub) {
         const sy = clamp(br.top - 5, 8, Math.max(8, window.innerHeight - sh - 8));
         ctxSub.style.left = sx + 'px'; ctxSub.style.top = sy + 'px';
       };
-      b.addEventListener('mouseenter', openSub);
-      b.addEventListener('click', (e) => { e.stopPropagation(); openSub(); });
+      b.addEventListener('mouseenter', b._openSub);
+      b.addEventListener('click', (e) => { e.stopPropagation(); b._openSub(); });
     } else {
-      if (!isSub) b.addEventListener('mouseenter', closeCtxSub);
+      if (!isSub) {
+        b.addEventListener('mouseenter', () => {
+          clearTimeout(ctxSubCloseT);
+          if (ctxSub.classList.contains('on')) ctxSubCloseT = setTimeout(closeCtxSub, 150);
+        });
+      }
       b.addEventListener('click', (e) => {
         e.stopPropagation();
         if (it.confirm && !b.classList.contains('sure')) { b.classList.add('sure'); b._armedAt = performance.now(); b.querySelector('.ctx-lbl').textContent = it.confirm; return; }
@@ -912,6 +1001,34 @@ function fillCtxList(container, items, isSub) {
     container.appendChild(b);
   }
 }
+document.addEventListener('keydown', (e) => {
+  if (!st.ctxOpen) return;
+  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeCtx(); return; }
+  const activeBox = ctxSub.classList.contains('on') ? ctxSub : ctxMenu;
+  const list = [...activeBox.querySelectorAll('.ctx-item:not(.dis)')];
+  if (!list.length) return;
+  const curIdx = list.findIndex((el) => el.classList.contains('kb-focus'));
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault(); e.stopPropagation();
+    const nextIdx = e.key === 'ArrowDown'
+      ? (curIdx < 0 ? 0 : (curIdx + 1) % list.length)
+      : (curIdx <= 0 ? list.length - 1 : curIdx - 1);
+    list.forEach((el) => el.classList.remove('kb-focus'));
+    list[nextIdx].classList.add('kb-focus');
+    list[nextIdx].scrollIntoView({ block: 'nearest' });
+  } else if (e.key === 'ArrowRight' && activeBox === ctxMenu && curIdx >= 0 && list[curIdx]._openSub) {
+    e.preventDefault(); e.stopPropagation();
+    list[curIdx]._openSub();
+    const firstSub = ctxSub.querySelector('.ctx-item:not(.dis)');
+    if (firstSub) firstSub.classList.add('kb-focus');
+  } else if (e.key === 'ArrowLeft' && activeBox === ctxSub) {
+    e.preventDefault(); e.stopPropagation();
+    closeCtxSub();
+  } else if (e.key === 'Enter' && curIdx >= 0) {
+    e.preventDefault(); e.stopPropagation();
+    list[curIdx].click();
+  }
+}, true);
 function openCtx(x, y, items, keepView) {
   if (!items || !items.length) return;
   closeCtxSub();
@@ -1168,6 +1285,7 @@ function buildContextMenu(target) {
   if (target.closest('#island')) {
     const items = [
       { icon: 'cmd', label: 'Command Bar', key: 'Ctrl+Alt+Space', tone: 'accent', run: () => openCmd() },
+      { icon: 'eye', label: 'Toggle Pill', key: 'Ctrl+Alt+Down', run: () => { if (st.stackOpen) setStack(false); st.manual = null; st.hover = !st.hover; if (st.hover) st.enteredAt = 0; else st.leftAt = Date.now(); syncMouse(); render(); } },
       { icon: 'pinshot', label: 'Pin Screenshot', key: 'Ctrl+Alt+P', run: () => window.qazi.action('pin') },
       { icon: 'qr', label: 'Scan QR Code', key: 'Ctrl+Alt+Q', run: () => window.qazi.action('qr') },
       { icon: 'scan', label: 'Grab Text (OCR)', key: 'Ctrl+Alt+T', run: () => window.qazi.action('ocr') },
@@ -1201,7 +1319,9 @@ document.addEventListener('pointerdown', (e) => {
   if (st.ctxOpen && !e.target.closest('#ctx-menu, #ctx-sub')) closeCtx();
 }, true);
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && st.ctxOpen) { e.preventDefault(); closeCtx(); }
+  if (e.key !== 'Escape') return;
+  if (st.ctxOpen) { e.preventDefault(); closeCtx(); return; }
+  if (st.stackOpen && !st.remOpen) { e.preventDefault(); setStack(false); st.manual = null; render(); }
 });
 
 // Anything that cannot be undone takes two clicks: the first one only arms the button and says so.
@@ -3720,7 +3840,7 @@ function renderPower() {
 const SETTINGS = {
   autoStart: ['toggle', 'Start with Windows'],
   autoUpdate: ['toggle', 'Update automatically', 'Installs when you step away'],
-  noteHotkey: ['toggle', 'Keyboard shortcuts', 'Ctrl+Alt + Space / N / T / P / Q'],
+  noteHotkey: ['toggle', 'Keyboard shortcuts', 'Ctrl+Alt + Down / Space / N / T / P / Q'],
   tour: ['button', 'What Peeky can do', '', 'Show me'],
   iconSize: ['seg', 'Icon size', '', [['normal', 'Normal'], ['large', 'Large']]],
   musicReact: ['toggle', 'Theme moves with music', 'The animated themes'],
@@ -4166,7 +4286,21 @@ window.qazi.onOpen((what) => {
   setStack(true, what === 'settings' ? 'settings' : st.stackKind);
 });
 window.qazi.onHotkey((what) => {
-  if (what === 'cmd') {
+  if (what === 'toggle') {
+    if (!st.tucked && (cur === 'tools' || st.stackOpen || st.manual === 'tools')) {
+      setStack(false);
+      st.manual = null; st.holdUntil = 0; st.revealUntil = 0;
+      st.hover = false; st.leftAt = Date.now() - 2000;
+      island.classList.remove('hover');
+      syncMouse(); render();
+    } else {
+      const now = Date.now();
+      st.holdUntil = now + 5000; st.revealUntil = now + 5000;
+      st.manual = 'tools'; st.enteredAt = 0; st.tucked = false;
+      island.classList.remove('tucked'); document.body.classList.remove('tucked'); glow.classList.remove('off');
+      syncMouse(); render();
+    }
+  } else if (what === 'cmd') {
     if (st.cmdMode) closeCmd(true);
     else { st.holdUntil = Date.now() + 1500; openCmd(); }
   } else if (what === 'note' && !st.typing) {
@@ -4197,7 +4331,8 @@ const blink = () => emote('blink', 130);
   setTimeout(faceLoop, 1700 + Math.random() * 3600);
 })();
 // the eyes follow the cursor a little when it comes near
-window.qazi.onCursor(({ x, y }) => {
+window.qazi.onCursor((p) => {
+  const { x, y } = toCss(p);
   const dx = x - window.innerWidth / 2, dy = y - 26, d = Math.hypot(dx, dy);
   const k = d < 420 && d > 1 ? Math.min(1, d / 120) : 0;
   face.style.setProperty('--lx', (k ? dx / d * 2.4 * k : 0).toFixed(2) + 'px');
@@ -4381,6 +4516,6 @@ window.qazi.powerStatus().then(applyPower);
 window.qazi.pinsCount().then((n) => { st.pinsCount = Number(n) || 0; });
 document.body.classList.add('icons-lg');
 renderToolbar();
-paintVol(); tick(); updateBadge(); paintStatus(); render();
+paintVol(); tick(); updateBadge(); paintStatus(); render(); syncHitbox();
 window.__qazi = { st, timer, showNotif, onNotif, onMedia, render, setStack, showHud, setShelf, quickNote, parseReminder, guessSite, emote, ask, tick, smart, calc, jalaliToGregorian, openCmd, renderToolbar, applyPower, levels, fake: (v) => { st.fakeLevels = v; } };   // debug hooks
 })();
