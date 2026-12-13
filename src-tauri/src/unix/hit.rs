@@ -38,6 +38,8 @@ fn place(win: &WebviewWindow) -> (f64, f64, f64) {
     (ox, oy, scale)
 }
 
+pub fn set_hitbox(_l: i32, _t: i32, _r: i32, _b: i32, _vw: i32, _vh: i32) {}
+
 pub fn set_interactive(on: bool) {
     INTERACTIVE.store(on, SeqCst);
     if !HAS_GLOBAL_CURSOR.load(SeqCst) {

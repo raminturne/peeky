@@ -129,17 +129,47 @@ impl Bluetooth {
 pub fn start() {
     let (tx, rx) = mpsc::channel::<Cmd>();
     let _ = TX.set(Mutex::new(tx));
+
+    // Keep slow, independent system polls (Bluetooth WinRT discovery, network & mic/cam sensors) off the
+    // command/media thread so user clicks, volume scrolls, and seeks never stall behind a slow WinRT query.
+    std::thread::spawn(|| unsafe {
+        let _ = RoInitialize(RO_INIT_MULTITHREADED);
+        let mut bt = Bluetooth::new();
+        let mut watch = net::Watch::new();
+        let start = Instant::now();
+        let mut due: HashMap<&str, Instant> = HashMap::new();
+        let mut every = |name: &'static str, ms: u64| -> bool {
+            let now = Instant::now();
+            let t = due.entry(name).or_insert(now);
+            if now >= *t {
+                *t = now + Duration::from_millis(ms);
+                true
+            } else {
+                false
+            }
+        };
+        loop {
+            std::thread::sleep(Duration::from_millis(250));
+            if start.elapsed() > Duration::from_secs(3) && every("net", 2500) {
+                timed("net", || watch.poll_net());
+            }
+            if start.elapsed() > Duration::from_secs(1) && every("sensors", 1500) {
+                timed("sensors", || watch.poll_sensors());
+            }
+            if start.elapsed() > Duration::from_secs(2) && every("bt", 6000) {
+                timed("bt", || bt.poll());
+            }
+        }
+    });
+
     std::thread::spawn(move || unsafe {
         let _ = RoInitialize(RO_INIT_MULTITHREADED);
         let me = std::process::id();
         let mut media = Media::new();
         let mut notifs = Notifs::new();
-        let mut bt = Bluetooth::new();
-        let mut watch = net::Watch::new();
         let mut last_vol = String::new();
         let mut clip_seq = clip::sequence();
         let (mut cover_sent, mut cover_last) = (-1, -1);
-        let start = Instant::now();
         let mut due: HashMap<&str, Instant> = HashMap::new();
         let mut every = |name: &'static str, ms: u64| -> bool {
             let now = Instant::now();
@@ -165,7 +195,7 @@ pub fn start() {
         loop {
             // commands: drain everything that is waiting; of several queued volume changes only the newest matters
             let mut cmds = Vec::new();
-            match rx.recv_timeout(Duration::from_millis(100)) {
+            match rx.recv_timeout(Duration::from_millis(50)) {
                 Ok(c) => {
                     cmds.push(c);
                     while cmds.len() < 50 {
@@ -216,16 +246,16 @@ pub fn start() {
             }
             if every("cover", 300) {
                 let s = timed("cover", || cover_state(me));
-                if s >= 0 {
-                    let full = timed("full", || foreground_fullscreen(me));
-                    let s = s + if full { 10 } else { 0 };
-                    // report only once the state has been stable for two polls
-                    if s == cover_last && s != cover_sent {
-                        cover_sent = s;
-                        sys::helper(json!({ "t": "cover", "covered": s % 10 == 1, "full": full }));
-                    }
-                    cover_last = s;
+                // Evaluate fullscreen independently even when the island itself sits at the probe point (s == -1).
+                let full = timed("full", || foreground_fullscreen(me));
+                let covered_bit = if s >= 0 { s } else if cover_sent >= 0 { cover_sent % 10 } else { 0 };
+                let combined = covered_bit + if full { 10 } else { 0 };
+                // report only once the state has been stable for two polls
+                if combined == cover_last && combined != cover_sent {
+                    cover_sent = combined;
+                    sys::helper(json!({ "t": "cover", "covered": combined % 10 == 1, "full": full }));
                 }
+                cover_last = combined;
             }
             if every("clip", 300) {
                 let n = timed("clip", clip::sequence);
@@ -233,15 +263,6 @@ pub fn start() {
                     clip_seq = n;
                     clip::changed();
                 }
-            }
-            if start.elapsed() > Duration::from_secs(3) && every("net", 2500) {
-                timed("net", || watch.poll_net());
-            }
-            if start.elapsed() > Duration::from_secs(1) && every("sensors", 1500) {
-                timed("sensors", || watch.poll_sensors());
-            }
-            if start.elapsed() > Duration::from_secs(2) && every("bt", 6000) {
-                timed("bt", || bt.poll());
             }
         }
     });
