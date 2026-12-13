@@ -55,6 +55,10 @@ fn set_interactive(on: bool) {
     hit::set_interactive(on)
 }
 #[tauri::command]
+fn set_hitbox(l: i32, t: i32, r: i32, b: i32, vw: i32, vh: i32) {
+    hit::set_hitbox(l, t, r, b, vw, vh)
+}
+#[tauri::command]
 fn set_typing(window: tauri::WebviewWindow, on: bool, restore: bool) -> Value {
     let ctx = hit::set_typing(on, restore);
     if on {
@@ -494,7 +498,7 @@ fn main() {
     }
     builder
         .invoke_handler(tauri::generate_handler![
-            set_interactive, set_typing, lost_click, media, seek, set_volume, toggle_mute, set_viz, notif_act, notif_dismiss, notif_clear,
+            set_interactive, set_hitbox, set_typing, lost_click, media, seek, set_volume, toggle_mute, set_viz, notif_act, notif_dismiss, notif_clear,
             clips_get, clip_copy, clip_pin, clip_remove, clips_clear, copy_text,
             shelf_get, shelf_add, shelf_add_data, shelf_add_url, shelf_remove, shelf_clear, shelf_reveal, shelf_drag, open_download,
             settings_get, settings_set, action, open_url, ocr_done, speedo_cmd, update_check, update_install,

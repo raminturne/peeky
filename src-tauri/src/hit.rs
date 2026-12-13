@@ -4,7 +4,7 @@
 // `set_interactive`. Nothing here is edge-triggered: the wanted state is re-applied to the window 60 times a
 // second until it sticks, the page repeats its wish twice a second, and a page that went silent loses the
 // mouse — so one lost message can never leave the island unclickable (or blocking the app underneath).
-use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, AtomicU64, Ordering::SeqCst};
 use std::time::{Duration, Instant};
 
 use serde_json::json;
@@ -24,12 +24,33 @@ pub static DRAGGING: AtomicBool = AtomicBool::new(false); // a shelf file is on 
 static HEARTBEAT: AtomicU64 = AtomicU64::new(0);
 static PREV_FG: AtomicIsize = AtomicIsize::new(0);
 pub static OFFSET_Y: AtomicIsize = AtomicIsize::new(0); // debug runs sit lower, next to an installed copy
+static BOX_L: AtomicI32 = AtomicI32::new(0);
+static BOX_T: AtomicI32 = AtomicI32::new(0);
+static BOX_R: AtomicI32 = AtomicI32::new(0);
+static BOX_B: AtomicI32 = AtomicI32::new(0);
+static VIEW_W: AtomicI32 = AtomicI32::new(780);
+static VIEW_H: AtomicI32 = AtomicI32::new(470);
+
+pub fn set_hitbox(l: i32, t: i32, r: i32, b: i32, vw: i32, vh: i32) {
+    BOX_L.store(l, SeqCst);
+    BOX_T.store(t, SeqCst);
+    BOX_R.store(r, SeqCst);
+    BOX_B.store(b, SeqCst);
+    if vw > 0 { VIEW_W.store(vw, SeqCst); }
+    if vh > 0 { VIEW_H.store(vh, SeqCst); }
+}
 
 pub fn set_interactive(on: bool) {
     INTERACTIVE.store(on, SeqCst);
     HEARTBEAT.store(sys::now_ms(), SeqCst);
     if !DRAGGING.load(SeqCst) {
-        unsafe { apply_style(sys::hwnd()) };
+        unsafe {
+            let h = sys::hwnd();
+            apply_style(h);
+            if on && !h.0.is_null() {
+                let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            }
+        }
     }
 }
 
@@ -39,15 +60,17 @@ unsafe fn apply_style(h: HWND) {
         return;
     }
     let ex = GetWindowLongPtrW(h, GWL_EXSTYLE) as u32;
-    let through = WS_EX_TRANSPARENT.0 | WS_EX_LAYERED.0;
-    let mut want = ex | WS_EX_TOOLWINDOW.0;
-    if INTERACTIVE.load(SeqCst) { want &= !through } else { want |= through }
+    // Keep WS_EX_LAYERED stable once applied so DWM / WebView2 does not rebuild the layered surface on every hover toggle.
+    let mut want = ex | WS_EX_TOOLWINDOW.0 | WS_EX_LAYERED.0;
+    if INTERACTIVE.load(SeqCst) { want &= !WS_EX_TRANSPARENT.0 } else { want |= WS_EX_TRANSPARENT.0 }
     if TYPING.load(SeqCst) { want &= !WS_EX_NOACTIVATE.0 } else { want |= WS_EX_NOACTIVATE.0 }
     if want != ex {
         SetWindowLongPtrW(h, GWL_EXSTYLE, want as isize);
         if want & WS_EX_LAYERED.0 != 0 && ex & WS_EX_LAYERED.0 == 0 {
             let _ = SetLayeredWindowAttributes(h, COLORREF(0), 255, LWA_ALPHA);
         }
+        // Flush cached GWL_EXSTYLE hit-test state immediately and assert topmost Z-order authority.
+        let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
     }
 }
 
@@ -109,13 +132,15 @@ pub fn fg_context() -> serde_json::Value {
 pub fn start() {
     std::thread::spawn(|| unsafe {
         let h = sys::hwnd();
-        let vk = if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON } else { VK_LBUTTON };
+        let swapped = GetSystemMetrics(SM_SWAPBUTTON) != 0;
+        let vk = if swapped { VK_RBUTTON } else { VK_LBUTTON };
+        let vk_r = if swapped { VK_LBUTTON } else { VK_RBUTTON };
         let (mut last, mut last_emit, mut was_near) = ((i32::MIN, i32::MIN), Instant::now(), false);
-        let (mut down, mut ours, mut tick, mut said_at) = (false, false, 0u64, 0u64);
+        let (mut down, mut rdown, mut ours, mut tick, mut said_at, mut last_top_fix) = (false, false, false, 0u64, 0u64, 0u64);
         place(h);
         let mut calm = false; // the cursor is nowhere near the island and nothing holds the mouse: look less often
         loop {
-            std::thread::sleep(Duration::from_millis(if calm { 60 } else { 16 }));
+            std::thread::sleep(Duration::from_millis(if calm { 32 } else { 8 }));
             tick += if calm { 4 } else { 1 };
             if !IsWindow(Some(h)).as_bool() {
                 break;
@@ -128,10 +153,10 @@ pub fn start() {
             }
             if !DRAGGING.load(SeqCst) {
                 apply_style(h);
-                if tick % 300 < if calm { 4 } else { 1 } {
+                if tick % 200 < if calm { 4 } else { 1 } {
                     let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                 }
-                if tick % 120 < if calm { 4 } else { 1 } {
+                if tick % 240 < if calm { 4 } else { 1 } {
                     place(h);
                 }
             }
@@ -143,13 +168,35 @@ pub fn start() {
             let r = sys::rect_of(h);
             let scale = GetDpiForWindow(h).max(96) as f64 / 96.0;
             let (x, y) = ((pt.x - r.left) as f64 / scale, (pt.y - r.top) as f64 / scale);
+            let win_w = (r.right - r.left).max(1) as f64;
+            let win_h = (r.bottom - r.top).max(1) as f64;
+            let nx = (pt.x - r.left) as f64 / win_w;
+            let ny = (pt.y - r.top) as f64 / win_h;
+            let vw = VIEW_W.load(SeqCst).max(1) as f64;
+            let vh = VIEW_H.load(SeqCst).max(1) as f64;
+            let (css_x, css_y) = (nx * vw, ny * vh);
             let near = x > -80.0 && x < WIN_W + 80.0 && y > -80.0 && y < WIN_H + 80.0;
+
+            // Zero-latency Rust-side hit-test pre-activation & active Z-order authority guard:
+            // Strip WS_EX_TRANSPARENT and reclaim HWND_TOPMOST immediately on cursor entry without waiting for a JS IPC round-trip.
+            let (bl, bt, br, bb) = (BOX_L.load(SeqCst), BOX_T.load(SeqCst), BOX_R.load(SeqCst), BOX_B.load(SeqCst));
+            let in_pill = br > bl && css_x >= (bl - 16) as f64 && css_x <= (br + 16) as f64 && css_y >= (bt - 10).max(0) as f64 && css_y <= (bb + 14) as f64;
+            if in_pill && !DRAGGING.load(SeqCst) {
+                if !INTERACTIVE.load(SeqCst) {
+                    INTERACTIVE.store(true, SeqCst);
+                    HEARTBEAT.store(now, SeqCst);
+                    apply_style(h);
+                } else if now.saturating_sub(last_top_fix) >= 120 && sys::root_of(WindowFromPoint(pt)) != h {
+                    last_top_fix = now;
+                    let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                }
+            }
             // a wider ring wakes the fast pace before the cursor arrives
-            calm = !(x > -400.0 && x < WIN_W + 400.0 && y > -300.0 && y < WIN_H + 300.0) && !INTERACTIVE.load(SeqCst) && !TYPING.load(SeqCst) && !DRAGGING.load(SeqCst) && !down;
-            if (near || was_near) && (pt.x, pt.y) != last && last_emit.elapsed() >= Duration::from_millis(30) {
+            calm = !(x > -400.0 && x < WIN_W + 400.0 && y > -300.0 && y < WIN_H + 300.0) && !INTERACTIVE.load(SeqCst) && !TYPING.load(SeqCst) && !DRAGGING.load(SeqCst) && !down && !rdown;
+            if (near || was_near) && (pt.x, pt.y) != last && last_emit.elapsed() >= Duration::from_millis(12) {
                 last = (pt.x, pt.y);
                 last_emit = Instant::now();
-                sys::emit("cursor", json!({ "x": (x * 10.0).round() / 10.0, "y": (y * 10.0).round() / 10.0 }));
+                sys::emit("cursor", json!({ "x": (x * 10.0).round() / 10.0, "y": (y * 10.0).round() / 10.0, "nx": nx, "ny": ny }));
                 was_near = near;
             }
 
@@ -160,7 +207,7 @@ pub fn start() {
                 let hit = sys::root_of(WindowFromPoint(pt));
                 if hit == h {
                     ours = true;
-                    sys::emit("press", json!({ "x": x, "y": y }));
+                    sys::emit("press", json!({ "x": x, "y": y, "nx": nx, "ny": ny }));
                 } else if now.saturating_sub(said_at) > 30_000 {
                     said_at = now;
                     let exe = sys::exe_of_pid(sys::pid_of(hit)).unwrap_or_default();
@@ -170,25 +217,35 @@ pub fn start() {
             }
             if !d && down && ours {
                 ours = false;
-                sys::emit("release", json!({ "x": x, "y": y }));
+                sys::emit("release", json!({ "x": x, "y": y, "nx": nx, "ny": ny }));
             }
             down = d;
+
+            // Mirror fallback for secondary (right) clicks so context menus open even if WS_EX_NOACTIVATE swallows one.
+            let rd = GetAsyncKeyState(vk_r.0 as i32) < 0;
+            if rd && !rdown && INTERACTIVE.load(SeqCst) && near {
+                if sys::root_of(WindowFromPoint(pt)) == h {
+                    sys::emit("rpress", json!({ "x": x, "y": y, "nx": nx, "ny": ny }));
+                }
+            }
+            rdown = rd;
         }
     });
 }
 
-/// Global shortcuts: Ctrl+Alt+N (note), Ctrl+Alt+T (OCR), Ctrl+Alt+Space (command bar), Ctrl+Alt+P (pin), Ctrl+Alt+Q (QR).
+/// Global shortcuts: Ctrl+Alt+N (note), Ctrl+Alt+T (OCR), Ctrl+Alt+Space (command bar), Ctrl+Alt+P (pin), Ctrl+Alt+Q (QR), Ctrl+Alt+Down (toggle pill).
 pub static HOTKEY_WANTED: AtomicBool = AtomicBool::new(true);
 pub fn start_hotkey() {
     std::thread::spawn(|| unsafe {
-        const KEYS: [(i32, u32, &str); 5] = [
+        const KEYS: [(i32, u32, &str); 6] = [
             (1, 'N' as u32, "Ctrl+Alt+N (quick note)"),
             (2, 'T' as u32, "Ctrl+Alt+T (text grab)"),
             (3, VK_SPACE.0 as u32, "Ctrl+Alt+Space (command bar)"),
             (4, 'P' as u32, "Ctrl+Alt+P (pin screenshot)"),
             (5, 'Q' as u32, "Ctrl+Alt+Q (QR scan)"),
+            (6, VK_DOWN.0 as u32, "Ctrl+Alt+Down (toggle pill)"),
         ];
-        let mut have = [false; 5];
+        let mut have = [false; 6];
         let mut tried = false;
         loop {
             let want = HOTKEY_WANTED.load(SeqCst);
@@ -219,6 +276,7 @@ pub fn start_hotkey() {
                         3 => sys::emit("hotkey", "cmd"),
                         4 => crate::pin::start(),
                         5 => crate::qr::start(),
+                        6 => sys::emit("hotkey", "toggle"),
                         _ => {}
                     }
                 }
