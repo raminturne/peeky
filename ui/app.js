@@ -106,6 +106,7 @@ const st = {
   vaultQ: '', vaultSel: 0, vaultEdit: null,        // password search, highlighted row, and active 3-field editor
   gen: { pass: '', len: 18, symbols: true },
   skin: 'black', musicTheme: 'sky',                // what the pill wears at rest / while music plays
+  eyes: 'classic',                                 // the shape of the two eyes on the resting pill
   net: { online: true, vpn: '', proxy: false }, sensors: { mic: [], cam: [] },
   smartCopy: true, hudAct: null, muteClipUntil: 0, react: true,
   power: { active: false, action: 'shutdown', leftMs: 0, endMs: 0, totalMs: 0, mins: 30, chosen: 'shutdown' },
@@ -114,6 +115,9 @@ const st = {
   remOpen: false, remEdit: null, remCal: 'shamsi',
   tbDragging: false,
   ctxOpen: false, ctxView: null,
+  // staying out of the way
+  shy: null, movedAt: 0, lx: 0, ly: 0, hoverAt: 0, peekAt: [0, 0], peeked: 0,   // the pill turned up under the pointer / the pointer is only passing
+  stickUntil: 0, hudQuiet: false, missed: 0, later: [], smallPlayer: false, announceUntil: 0, cmdArm: '', cmdArmAt: 0,
 };
 // the window takes the mouse only while the cursor is on the island (or a text field is open)
 let mouseSent = null;
@@ -139,11 +143,12 @@ function pickView() {
   if (dragging()) return 'drop';
   if (st.notif) return 'notif';
   if (now < st.volUntil) return 'vol';
-  if (now < st.hudUntil) return 'hud';
+  if (now < st.hudUntil && !(st.hudQuiet && (st.hover || st.manual || st.stackOpen || st.ctxOpen))) return 'hud';     // progress steps aside for the menu
+  if (st.stackOpen && st.stackKind === 'settings' && setTab === 'look' && lookTab !== 'more') return 'idle';      // the pill itself shows the theme and eyes being picked
   if (st.manual) return st.manual;
   if (st.shelfOn && st.shelf.length && !st.heldHidden) return 'held';      // held files stay on the pill until they are taken out
   const m = st.media;
-  if (musicOn() && !st.menuMode && (m.playing || now - st.pausedAt < 12000)) return 'media';
+  if (musicOn() && !st.menuMode && (m.playing || now - st.pausedAt < 12000)) return st.smallPlayer && !st.hover && now - st.leftAt > 500 && now > st.announceUntil ? 'mini' : 'media';
   if (st.hover && now - st.enteredAt > 130) return 'tools';
   if ((st.hover || now - st.leftAt < 380) && cur === 'tools') return 'tools';
   return 'idle';
@@ -154,9 +159,10 @@ function updateTuck() {
   const now = Date.now();
   const want = !st.force && (st.full || (st.autoHide && st.covered));
   // dwelling on the very top edge of the screen peeks the island back out
-  if (want && st.tucked && st.peekSince && now - st.peekSince > 220) { st.revealUntil = now + 1400; st.peekSince = 0; }
-  const pwrShow = st.power.active && (!st.full || st.power.leftMs <= 60000);
-  const reveal = st.notif || now < st.volUntil || now < st.hudUntil || dragging() || st.dragOut || st.tbDragging || st.ctxOpen || st.scrubbing || st.hover || st.typing || timer.running || pwrShow || (st.shelfOn && st.shelf.length && !st.full) || st.stackOpen || st.manual === 'gen' || now < st.revealUntil || now < st.holdUntil || (!st.tucked && now - st.leftAt < 900);   // a running timer stays on screen, fullscreen or not
+  if (want && st.tucked && st.peekSince && now - st.peekSince > 350) { st.revealUntil = now + 1400; st.peekSince = 0; st.peeked = now; }
+  // a shutdown hours away must not hold the pill over your windows: it shows in the last five minutes
+  const pwrShow = st.power.active && (st.power.endMs ? st.power.endMs - now : st.power.leftMs) <= (st.full ? 60000 : 300000);
+  const reveal = st.notif || now < st.volUntil || (now < st.hudUntil && !st.hudQuiet) || dragging() || st.dragOut || st.tbDragging || st.ctxOpen || st.scrubbing || st.hover || st.typing || timer.running || pwrShow || (st.shelfOn && st.shelf.length && !st.full) || st.stackOpen || st.manual === 'gen' || now < st.stickUntil || now < st.revealUntil || now < st.holdUntil || (!st.tucked && now - st.leftAt < 900);   // a running timer stays on screen, fullscreen or not
   const tucked = !!(want && !reveal);
   island.classList.toggle('full', st.full);
   if (tucked !== st.tucked) {
@@ -167,25 +173,43 @@ function updateTuck() {
     if (tucked) {
       if (stopAuraNow) stopAuraNow();
       if (st.hover) { st.hover = false; island.classList.remove('hover'); syncMouse(); }
-    } else {
-      evalHover(st.cx, st.cy);    // the cursor may already be resting where the pill lands
     }
   }
+}
+// ------------------------------------------------------------ staying out of the way
+// The pill must not take the mouse just because it turned up under the pointer (a notification dropping onto the
+// tab you were about to click): it takes it once the pointer moves about on it, or leaves and comes back.
+let foot = null;            // the pill's outline after the last layout
+const footOf = () => ({ w: Number(island.dataset.w) || 84, h: island.offsetHeight || 36 });
+const onFoot = (f, x, y) => !!f && Math.abs(x - window.innerWidth / 2) <= f.w / 2 + 6 && y >= -2 && y <= f.h + 16;
+function arrive() {
+  const f = footOf(), busy = st.hover || st.stackOpen || st.typing || st.ctxOpen || st.tbDragging || st.dragOut || dragging();
+  const peek = Date.now() - st.peeked < 700;            // brought out by resting at the top edge: one move is enough
+  if (!busy && onFoot(f, st.cx, st.cy) && !onFoot(foot, st.cx, st.cy)) st.shy = { since: Date.now(), wait: peek ? 100 : 600 };
+  foot = f;
+}
+// is the pointer just outside an open panel? Slipping past an edge is not leaving it.
+function nearPanel() {
+  if (st.cx === undefined) return false;
+  const s = stackEl.getBoundingClientRect();
+  return st.cx >= s.left - 28 && st.cx <= s.right + 28 && st.cy >= 0 && st.cy <= s.bottom + 40;
 }
 function render() {
   // nothing closes while a file is on its way out, while typing, or right after it was opened from the tray / a shortcut
   const now = Date.now(), away = !st.hover && !st.dragOut && !st.tbDragging && !st.ctxOpen && !st.typing && !st.keys && now > st.holdUntil;
   if (st.ctxOpen && !st.hover && !st.tbDragging && now - st.leftAt > 1100) closeCtx();
+  if (st.stackOpen && !st.hover && now - st.movedAt < 1000 && nearPanel()) st.leftAt = now;
+  if (st.hover && st.stickUntil - now < 4500) st.stickUntil = 0;      // the pointer got there (the pill takes half a second to shrink)
   const sticky = st.stackKind === 'vault' || st.stackKind === 'beam' || st.stackKind === 'cmd' || (st.stackKind === 'notes' && st.remOpen);
-  if (st.stackOpen && !sticky && away && now - st.leftAt > 650) setStack(false);
-  if (away && !st.stackOpen && now - st.leftAt > 380 && st.manual !== 'gen') st.manual = null;
+  if (st.stackOpen && !sticky && away && now - st.leftAt > 900) setStack(false);
+  if (away && !st.stackOpen && now - st.leftAt > 380 && now > st.stickUntil && st.manual !== 'gen') st.manual = null;
   const viz = st.media.playing && musicOn() && st.visuals;
   if (viz !== st.vizOn) { st.vizOn = viz; window.qazi.setViz(viz); }
   updateTuck();
-  if (!st.tucked && st.cx !== undefined) hoverNow();      // the pill may have grown or shrunk under a resting cursor
   island.classList.toggle('dropping', dragging());
   if (st.tucked) {
     if (island.dataset.w !== 'tuck') { island.dataset.w = 'tuck'; island.style.width = '56px'; }
+    foot = null; st.shy = null;
     return;
   }
   const v = pickView();
@@ -201,6 +225,8 @@ function render() {
     glow.style.width = w + 50 + 'px'; glow.style.marginLeft = -(w + 50) / 2 + 'px';
     if (sideN) placeSide();
   }
+  if (st.cx !== undefined) { arrive(); hoverNow(); }      // the pill may have grown or shrunk under a resting cursor
+  else foot = footOf();
 }
 // At rest nothing on the pill changes by itself, so the full pass (which measures the layout) runs twice a second;
 // it goes back to 14 times a second the moment anything is live. Events call render() themselves.
@@ -208,24 +234,28 @@ let renderedAt = 0;
 setInterval(() => {
   const now = Date.now();
   const live = st.hover || st.stackOpen || st.typing || st.notif || st.manual || st.dragOut || st.tbDragging || st.ctxOpen || st.scrubbing || st.peekSince || st.force || st.power.active
-    || now < st.hudUntil + 400 || now < st.volUntil + 400 || now < st.revealUntil + 400 || now < st.holdUntil + 400
+    || now < st.hudUntil + 400 || now < st.volUntil + 400 || now < st.revealUntil + 400 || now < st.holdUntil + 400 || now < st.stickUntil + 400
     || now - st.leftAt < 1500 || now - st.dragAt < 700 || now - st.enteredAt < 400;
   if (live || now - renderedAt >= 480) { renderedAt = now; render(); }
 }, 70);
 
 // ------------------------------------------------------------ cursor: hover + click-through
 let nativeCursorSeen = false;
-window.qazi.onCursor(({ x, y }) => { nativeCursorSeen = true; st.cx = x; st.cy = y; evalHover(x, y); });
-document.addEventListener('pointermove', (e) => { if (!nativeCursorSeen) { st.cx = e.clientX; st.cy = e.clientY; evalHover(e.clientX, e.clientY); } }, { passive: true });
+window.qazi.onCursor(({ x, y }) => { nativeCursorSeen = true; st.cx = x; st.cy = y; st.movedAt = Date.now(); evalHover(x, y); });
+document.addEventListener('pointermove', (e) => { if (!nativeCursorSeen) { st.cx = e.clientX; st.cy = e.clientY; st.movedAt = Date.now(); evalHover(e.clientX, e.clientY); } }, { passive: true });
 document.addEventListener('mouseleave', () => { if (!nativeCursorSeen) { st.cx = -999; st.cy = -999; evalHover(-999, -999); } });
 function evalHover(x, y) {
   if (x === undefined) return;
-  if (st.tucked) {     // stay click-through; only a deliberate rest on the top edge brings it back
+  const jumped = Math.hypot(x - st.lx, y - st.ly); st.lx = x; st.ly = y;
+  if (st.tucked) {     // stay click-through; only a still rest on the top edge brings it back (not a dash to a browser tab)
     const inZone = Math.abs(x - window.innerWidth / 2) < 60 && y <= 2;
-    if (!inZone) st.peekSince = 0; else if (!st.peekSince) st.peekSince = Date.now();
+    if (!inZone) st.peekSince = 0;
+    else if (!st.peekSince || Math.hypot(x - st.peekAt[0], y - st.peekAt[1]) > 4) { st.peekSince = Date.now(); st.peekAt = [x, y]; }
     return;
   }
   if (hoverNow()) render();
+  // only passing through: the menu waits until the pointer slows down on the pill
+  if (st.hover && cur !== 'tools' && jumped > 16 && Date.now() - st.hoverAt < 600) st.enteredAt = Date.now();
 }
 function hoverNow() {
   const x = st.cx, y = st.cy, r = island.getBoundingClientRect();
@@ -253,11 +283,16 @@ function hoverNow() {
     }
   }
   if (!inside && sideN) { const s = side.getBoundingClientRect(); inside = x >= s.left - 8 && x <= s.right + 4 && y >= s.top - 6 && y <= s.bottom + 6; }
+  if (st.shy) {
+    if (!onFoot(footOf(), x, y)) st.shy = null;                                 // moved off it: the next visit is on purpose
+    else if (st.movedAt - st.shy.since > st.shy.wait) st.shy = null;            // still moving about on it: reaching for it
+    else inside = false;
+  }
   if (inside === st.hover || st.dragOut) return false;       // mid-drag the window must not switch to click-through
   st.hover = inside;
   island.classList.toggle('hover', inside && !st.stackOpen && !st.typing && !st.ctxOpen);
   syncMouse();
-  if (inside) st.enteredAt = Date.now(); else st.leftAt = Date.now();
+  if (inside) st.enteredAt = st.hoverAt = Date.now(); else st.leftAt = Date.now();
   return true;
 }
 
@@ -304,7 +339,7 @@ function startMarquee(box, brisk) {
   const over = inner.offsetWidth - box.clientWidth;
   if (over < 1) { stopMarquee(box); return 0; }
   const rtl = getComputedStyle(box).direction === 'rtl';      // Persian / Arabic text starts at the right
-  const pass = over / (brisk ? 85 : 42) * 1000, pause = brisk ? 550 : 1100, D = pass + pause * 2;
+  const pass = over / (brisk ? 85 : 42) * 1000, pause = brisk ? 1300 : 1100, D = pass + pause * 2;
   const to = `translateX(${rtl ? over : -over}px)`;
   box._anim = inner.animate([
     { transform: 'translateX(0)', offset: 0 }, { transform: 'translateX(0)', offset: pause / D },
@@ -314,8 +349,16 @@ function startMarquee(box, brisk) {
 }
 
 // ------------------------------------------------------------ status line (copied / charger / Bluetooth / files held)
-function showHud(icon, title, text, ms, tone) {
+// opt.quiet: progress (a download): never over the menu, never over another message.
+// opt.ambient: news from the machine (a headset, the VPN, something copied elsewhere): beside a pill in use.
+// opt.act / opt.color: what a click on the line does, and the colour of its dot.
+function showHud(icon, title, text, ms, tone, opt) {
   if (st.hideVideo && st.full) return;            // never interrupt a fullscreen film or game for this
+  const o = opt || {};
+  if (o.ambient && inUse()) { if (!sideN || sideN.glyph) sideShow({ glyph: icon, title: text ? title + ' · ' + text : title, run: o.act }); return; }
+  if (o.quiet && !st.hudQuiet && Date.now() < st.hudUntil) return;
+  st.hudQuiet = !!o.quiet;
+  views.hud.dir = isRtl(title) ? 'rtl' : 'ltr';
   const ic = $('#h-icon');
   ic.innerHTML = svg(icon); ic.dataset.cur = icon; ic.className = 'glyph' + (tone ? ' ' + tone : ''); ic.style.color = '';
   st.hudAct = null; views.hud.classList.remove('act');
@@ -325,6 +368,8 @@ function showHud(icon, title, text, ms, tone) {
   box.firstElementChild.textContent = text || '';
   box.classList.toggle('empty', !text);
   st.hudUntil = Date.now() + (ms || 1700);
+  if (o.act) { st.hudAct = o.act; views.hud.classList.add('act'); }
+  if (o.color) ic.style.color = o.color;
   render();
   startMarquee(box, true);
 }
@@ -337,14 +382,36 @@ views.hud.addEventListener('click', () => {
 });
 
 // ------------------------------------------------------------ notifications (same line, then back)
+// Arabic-script (Persian) or Hebrew text first: the line reads from the right, so the pill is mirrored for it
+const isRtl = (s) => /^[^A-Za-z\u00C0-\u024F]*[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]/.test(String(s || ''));
+// several from one chat in a row are one line with a count, not a queue that keeps the pill busy
+const sameChat = (m, n) => !!m && !!n.aumid && m.aumid === n.aumid && m.title === n.title;
+function mergeNotif(into, n) {
+  Object.assign(into, { id: n.id, body: n.body, ts: n.ts, otp: n.otp || into.otp, long: into.long || n.long, urgent: into.urgent || n.urgent, more: (into.more || 0) + 1 });
+}
 function showNotif(n) {
   if (!n.title && !n.body) return;
+  // a film or a game fills the screen and the person asked to be left alone: it waits, and is summed up afterwards
+  if (st.hideVideo && st.full && !n.urgent) {      // Windows ones are only counted (they are in the list); our own (a finished download) come back as they are
+    if (n.aumid) st.missed++; else st.later = [...st.later.slice(-2), n];
+    return;
+  }
+  if (sameChat(st.notif, n)) {
+    mergeNotif(st.notif, n); paintNotif(st.notif); bump();
+    st.notifEndsAt = Math.min(Math.max(st.notifEndsAt, Date.now() + 2500), st.notif.shownAt + 10000);
+    render(); if (!st.notif.otp) startMarquee($('#n-body'), true); return;
+  }
+  const waiting = st.queue.find((q) => sameChat(q, n));
+  if (waiting) { mergeNotif(waiting, n); return; }
+  if (sameChat(sideN, n)) { mergeNotif(sideN, n); sideShow(sideN); return; }
   st.queue.push(n);
   if (st.queue.length > 6) st.queue.shift();
+  if (sideN && sideN.glyph) { clearTimeout(sideT); side.classList.remove('on'); sideN = null; }
   if (!st.notif && !sideN) nextNotif();
 }
 function paintIcon(el, n) {
-  if (n.icon) { el.style.backgroundImage = `url(data:image/png;base64,${n.icon})`; el.textContent = ''; }
+  if (n.glyph) { el.style.backgroundImage = ''; el.innerHTML = svg(n.glyph); }
+  else if (n.icon) { el.style.backgroundImage = `url(data:image/png;base64,${n.icon})`; el.textContent = ''; }
   else { el.style.backgroundImage = ''; el.textContent = (n.app || n.title || '•').trim().charAt(0).toUpperCase(); }
 }
 function runNotifAction(n) {
@@ -356,6 +423,7 @@ function runNotifAction(n) {
   else if (n.action === 'note') { st.holdUntil = Date.now() + 5000; setStack(true, 'notes'); }
   else if (n.action === 'tour') { st.holdUntil = Date.now() + 9000; st.revealUntil = Date.now() + 9000; setStack(true, 'tour'); }
   else if (n.action === 'power-cancel') { window.qazi.powerCancel(); flash('Shutdown cancelled'); }
+  else if (n.action === 'inbox') { st.holdUntil = st.revealUntil = Date.now() + 6000; setStack(true, 'notifs'); }
   else if (n.aumid) { window.qazi.activate(n.id, n.aumid); dropHistory(n.id); }
 }
 function copyOtpCode(code) {
@@ -378,7 +446,7 @@ function placeSide() {
 function sideShow(n) {
   sideN = n;
   paintIcon(side.firstElementChild, n);
-  side.lastElementChild.textContent = n.otp ? (n.otp + ' · ' + (n.title || n.app || 'Copy code')) : (n.title || n.body || n.app || '');
+  side.lastElementChild.textContent = (n.otp ? (n.otp + ' · ' + (n.title || n.app || 'Copy code')) : (n.title || n.body || n.app || '')) + (n.more ? '  \u2066+' + n.more + '\u2069' : '');     // isolated, or Persian text turns "+2" into "2+"
   side.title = n.otp ? 'Click to copy code ' + n.otp : [n.app, n.title, n.body].filter(Boolean).join(' — ');
   placeSide(); side.classList.add('on');
   clearTimeout(sideT); sideT = setTimeout(sideHide, n.long ? 8000 : st.notifMs || 4000);
@@ -389,7 +457,8 @@ function sideHide() {
 }
 side.addEventListener('click', () => {
   const n = sideN;
-  if (n && n.otp) copyOtpCode(n.otp);
+  if (n && n.glyph) { if (n.run) n.run(); }
+  else if (n && n.otp) copyOtpCode(n.otp);
   else runNotifAction(n);
   sideHide();
 });
@@ -402,10 +471,10 @@ nOtp.addEventListener('click', (e) => {
     endNotif();
   }
 });
-function nextNotif() {
-  const n = st.queue.shift();
-  if (!n) return;
-  if (inUse()) { sideShow(n); return; }
+function paintNotif(n) {
+  views.notif.dir = isRtl(n.title || n.body) && n.action !== 'download' ? 'rtl' : 'ltr';
+  $('#n-title').dir = n.action === 'download' ? 'ltr' : 'auto';           // a file name keeps its ending at the end
+  const c = $('#n-more'); c.textContent = n.more ? '+' + n.more : ''; c.classList.toggle('hidden', !n.more);
   paintIcon($('#n-icon'), n);
   $('#n-app').textContent = n.app && n.app !== n.title ? n.app : '';
   $('#n-title').textContent = n.title || '';
@@ -420,9 +489,15 @@ function nextNotif() {
   } else {
     nOtp.classList.add('hidden');
   }
-  st.notif = n;
+}
+function nextNotif() {
+  const n = st.queue.shift();
+  if (!n) return;
+  if (inUse()) { sideShow(n); return; }
+  paintNotif(n);
+  st.notif = n; n.shownAt = Date.now();
   bump(); render();
-  startMarquee(box, true);                 // long text travels while it is up, but never keeps the notification up
+  if (!n.otp) startMarquee($('#n-body'), true);     // long text travels while it is up, but never keeps the notification up (a code stays put)
   const base = st.notifMs || 4000;
   st.notifEndsAt = Date.now() + (n.long ? Math.max(base, 8000) : st.queue.length ? Math.min(base, 2800) : base);
   st.notifHovered = false;
@@ -606,7 +681,7 @@ function startPillDrag(e, kind, id, icon, label, el, fromBranchId) {
 
   const onMove = (ev) => {
     if (!active) {
-      if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 6) return;
+      if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 10) return;
       active = true; st.tbDragging = true; syncMouse();
       try { el.setPointerCapture(pid); } catch { /* ignore */ }
       el.classList.add('bar-dragging');
@@ -710,7 +785,7 @@ function renderToolbar() {
     if (typeof entry === 'string') {
       const t = C.TOOL_MAP[entry]; if (!t) continue;
       const b = document.createElement('button');
-      b.className = 'ib'; b.dataset.act = t.id; b.title = t.title + ' · Drag to move/group · Right-click for menu';
+      b.className = 'ib'; b.dataset.act = t.id; b.title = t.title;
       b.innerHTML = svg(t.icon);
       b.addEventListener('pointerdown', (e) => startPillDrag(e, 'tool', t.id, t.icon, t.label, b, null));
       b.addEventListener('click', () => { if (Date.now() < pillSuppressClickUntil) return; runTool(t.id); });
@@ -719,7 +794,7 @@ function renderToolbar() {
       const b = document.createElement('button');
       b.className = 'ib branch'; b.dataset.branch = entry.id;
       const names = entry.items.map((id) => C.TOOL_MAP[id] && C.TOOL_MAP[id].label).filter(Boolean).join(', ');
-      b.title = entry.name + (names ? ' — ' + names : ' (empty branch)') + ' · Drag to reorder · Right-click for menu';
+      b.title = entry.name + (names ? ' — ' + names : ' (empty)');
       if (entry.items.length) {
         const g = document.createElement('span'); g.className = 'b-grid';
         for (const id of entry.items.slice(0, 4)) {
@@ -763,7 +838,7 @@ function renderBranch(gid) {
   for (const id of g.items) {
     const t = C.TOOL_MAP[id]; if (!t) continue;
     const tile = document.createElement('button'); tile.className = 'branch-tile'; tile.dataset.tool = id; tile.dataset.branch = gid;
-    tile.title = t.title + ' · Drag to move out/reorder · Right-click for menu';
+    tile.title = t.title;
     tile.innerHTML = svg(t.icon) + '<span>' + t.label + '</span>';
     const d = toolHasDot(id);
     if (d) {
@@ -828,6 +903,8 @@ function fillCtxList(container, items, isSub) {
       if (!isSub) b.addEventListener('mouseenter', closeCtxSub);
       b.addEventListener('click', (e) => {
         e.stopPropagation();
+        if (it.confirm && !b.classList.contains('sure')) { b.classList.add('sure'); b._armedAt = performance.now(); b.querySelector('.ctx-lbl').textContent = it.confirm; return; }
+        if (it.confirm && performance.now() - b._armedAt < 400) return;
         closeCtx();
         if (it.run) try { it.run(); } catch { /* ignore */ }
       });
@@ -873,7 +950,7 @@ function toolbarPrefsItems() {
   out.push(
     { icon: 'drop', label: st.iconSize === 'large' ? 'Icon size: Large → Normal' : 'Icon size: Normal → Large', run: () => window.qazi.setSetting('iconSize', st.iconSize === 'large' ? 'normal' : 'large') },
     { icon: 'branch', label: 'Customize Toolbar…', run: () => { setTab = 'toolbar'; st.holdUntil = Date.now() + 5000; setStack(true, 'settings'); } },
-    { icon: 'reset', label: 'Reset Toolbar', run: () => { saveToolbar(C.cloneToolbar(C.DEFAULT_TOOLBAR)); flash('Toolbar reset'); } }
+    { icon: 'reset', label: 'Reset Toolbar', confirm: 'Click again: your layout is lost', run: () => { saveToolbar(C.cloneToolbar(C.DEFAULT_TOOLBAR)); flash('Toolbar reset'); } }
   );
   return out;
 }
@@ -887,16 +964,13 @@ function calendarSubItems() {
   }));
 }
 function themeSubItems() {
-  const defs = [
-    ['black', 'Black'], ['snow', 'Snow (برف)'], ['nebula', 'Nebula'], ['crystal', 'Sapphire'],
-    ['ember', 'Ember'], ['reactor', 'Reactor'], ['venom', 'Venom'], ['aurora', 'Aurora'], ['neon', 'Neon edge'],
-  ];
-  return defs.map(([id, label]) => ({
+  const rows = ALL_SKINS.map((id) => ({
     icon: st.skin === id ? 'check' : 'drop',
-    label,
+    label: id === 'snow' ? 'Snow (برف)' : themeName(id),
     tone: st.skin === id ? 'accent' : '',
     run: () => window.qazi.setSetting('skin', id),
   }));
+  return [{ icon: 'eye', label: 'Themes & eyes…', run: () => { setTab = 'look'; lookTab = 'theme'; st.holdUntil = Date.now() + 5000; setStack(true, 'settings'); } }, ...rows];
 }
 function buildContextMenu(target) {
   // 1. Text inputs: Cut / Copy / Paste / Select all
@@ -1000,7 +1074,7 @@ function buildContextMenu(target) {
         { icon: 'eye', label: 'Reveal Password (4s)', run: async () => { const p = await window.qazi.vaultReveal(v.id); if (p) showHud('key', v.site || 'Password', p, 4200); } },
         'sep',
         { icon: 'edit', label: 'Edit Site / User / Password', tone: 'accent', run: () => editLogin(v) },
-        { icon: 'trash', label: 'Delete Password', tone: 'danger', run: () => window.qazi.vaultRemove(v.id) }
+        { icon: 'trash', label: 'Delete Password', tone: 'danger', confirm: 'Click again: deleted for good', run: () => window.qazi.vaultRemove(v.id) }
       );
       return { keepView: 'tools', items };
     }
@@ -1018,7 +1092,7 @@ function buildContextMenu(target) {
           { icon: 'cal', label: n.remind ? 'Reschedule (شمسی / قمری)' : 'Set Reminder (شمسی / قمری)', tone: 'accent', run: () => { st.remEdit = n; st.remOpen = true; renderStack(); } },
           { icon: n.pinned ? 'pin' : 'pinned', label: n.pinned ? 'Unpin' : 'Pin on top', run: () => window.qazi.notePin(n.id).then(setNotes) },
           'sep',
-          { icon: 'trash', label: 'Delete Note', tone: 'danger', run: () => window.qazi.noteRemove(n.id).then(setNotes) },
+          { icon: 'trash', label: 'Delete Note', tone: 'danger', confirm: 'Click again to delete', run: () => window.qazi.noteRemove(n.id).then(setNotes) },
         ],
       };
     }
@@ -1076,7 +1150,7 @@ function buildContextMenu(target) {
     };
   }
   // 10. Media player view
-  if (target.closest('[data-view="media"]')) {
+  if (target.closest('[data-view="media"], [data-view="mini"]')) {
     return {
       keepView: 'media',
       items: [
@@ -1130,13 +1204,26 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && st.ctxOpen) { e.preventDefault(); closeCtx(); }
 });
 
+// Anything that cannot be undone takes two clicks: the first one only arms the button and says so.
+function armed(btn, again, fn) {
+  if (btn.classList.contains('sure')) {
+    if (performance.now() - btn._armedAt < 400) return;
+    btn.classList.remove('sure'); clearTimeout(btn._arm); fn(); return;
+  }
+  btn._armedAt = performance.now();
+  const was = btn.innerHTML, title = btn.title;
+  btn.classList.add('sure'); if (again) btn.textContent = again; btn.title = 'Click again to confirm';
+  btn._arm = setTimeout(() => { btn.classList.remove('sure'); btn.innerHTML = was; btn.title = title; }, 3000);
+}
+function disarm(btn) { clearTimeout(btn._arm); btn.classList.remove('sure'); btn.title = ''; }
+
 // ------------------------------------------------------------ notification stack
 const rel = (ts) => {
   const m = Math.floor((Date.now() - ts) / 60000);
   return m < 1 ? 'now' : m < 60 ? m + 'm' : m < 1440 ? Math.floor(m / 60) + 'h' : Math.floor(m / 1440) + 'd';
 };
 function renderFiles() {
-  $('#stack-clear').textContent = 'Clear shelf';
+  disarm($('#stack-clear')); $('#stack-clear').textContent = 'Clear shelf';
   $('#stack-clear').classList.toggle('hidden', !st.shelf.length);
   if (!st.shelf.length) {
     const e = document.createElement('div'); e.className = 'row empty wide'; e.textContent = 'Drop files on the pill to hold them';
@@ -1144,10 +1231,10 @@ function renderFiles() {
   }
   st.shelf.forEach((f, i) => {
     const row = document.createElement('div'); row.className = 'row file'; row.dataset.path = f.path; row.style.setProperty('--i', Math.min(i, 6));
-    row.draggable = true; row.title = 'Drag this out to drop the file somewhere — click to show it in its folder';
+    row.draggable = true;
     const ic = document.createElement('div'); ic.className = 'ic plain';
     if (f.icon) ic.style.backgroundImage = `url(data:image/png;base64,${f.icon})`; else ic.innerHTML = svg('file');
-    const box = document.createElement('span'); box.className = 'mqbox'; box.dir = 'auto';
+    const box = document.createElement('span'); box.className = 'mqbox'; box.dir = 'ltr';       // as Explorer shows names: the ending stays at the end
     const mq = document.createElement('span'); mq.className = 'mq';
     const b = document.createElement('b'); b.textContent = f.name; mq.appendChild(b);
     box.appendChild(mq);
@@ -1163,7 +1250,7 @@ function renderFiles() {
 }
 function renderClips() {
   const loose = st.clips.filter((c) => !c.pinned).length;
-  $('#stack-clear').textContent = 'Clear history';
+  if (!$('#stack-clear').classList.contains('sure')) $('#stack-clear').textContent = 'Clear history';
   $('#stack-clear').classList.toggle('hidden', !loose);
   if (!st.clips.length) {
     const e = document.createElement('div'); e.className = 'row empty wide'; e.textContent = 'Whatever you copy shows up here';
@@ -1171,7 +1258,6 @@ function renderClips() {
   }
   st.clips.forEach((c, i) => {
     const row = document.createElement('div'); row.className = 'row clip' + (c.pinned ? ' pinned' : ''); row.dataset.id = c.id; row.style.setProperty('--i', Math.min(i, 6));
-    row.title = 'Click to copy · Right-click for more';
     const pin = document.createElement('button'); pin.className = 'pin'; pin.title = c.pinned ? 'Unpin' : 'Pin (kept on top, and after a restart)'; pin.innerHTML = svg(c.pinned ? 'pinned' : 'pin');
     const box = document.createElement('span'); box.className = 'mqbox'; box.dir = 'auto';
     const mq = document.createElement('span'); mq.className = 'mq'; mq.textContent = c.preview + (c.len > c.preview.length + 20 ? '…' : '');
@@ -1194,7 +1280,7 @@ function renderClips() {
     row.addEventListener('mouseleave', () => stopMarquee(box));
     row.addEventListener('click', () => { window.qazi.clipCopy(c.id); flash('Copied — paste with Ctrl+V'); });
     pin.addEventListener('click', (e) => { e.stopPropagation(); window.qazi.clipPin(c.id); });
-    x.addEventListener('click', (e) => { e.stopPropagation(); window.qazi.clipRemove(c.id); });
+    x.addEventListener('click', (e) => { e.stopPropagation(); const rm = () => window.qazi.clipRemove(c.id); if (c.pinned) armed(x, null, rm); else rm(); });
     stackList.appendChild(row);
   });
 }
@@ -1222,7 +1308,7 @@ function renderStack() {
   if (st.stackKind === 'power') { renderPower(); return; }
   if (st.stackKind === 'cmd') { renderCmd(); return; }
   if (st.stackKind.startsWith('branch:')) { renderBranch(st.stackKind.slice(7)); return; }
-  $('#stack-clear').textContent = 'Clear all';
+  if (!$('#stack-clear').classList.contains('sure')) $('#stack-clear').textContent = 'Clear all';
   $('#stack-clear').classList.toggle('hidden', !st.history.length);
   if (!st.history.length) {
     const e = document.createElement('div'); e.className = 'row empty'; e.textContent = 'No notifications';
@@ -1240,7 +1326,7 @@ function renderStack() {
     const box = document.createElement('span'); box.className = 'mqbox'; box.dir = 'auto';
     const mq = document.createElement('span'); mq.className = 'mq';
     if (n.title) { const b = document.createElement('b'); b.textContent = n.title; mq.appendChild(b); }
-    mq.appendChild(document.createTextNode((n.body || '').replace(/\s+/g, ' ')));
+    mq.appendChild(document.createTextNode((n.title ? ' ' : '') + (n.body || '').replace(/\s+/g, ' ')));      // a real space: Persian letters join across elements without one
     box.appendChild(mq);
     const tm = document.createElement('span'); tm.className = 'tm dim'; tm.textContent = rel(n.ts);
     const x = document.createElement('button'); x.className = 'x'; x.innerHTML = svg('close');
@@ -1266,10 +1352,10 @@ function renderStack() {
     if (list.length === 1) { one(list[0]); continue; }
     const dropAll = () => { for (const n of list.slice()) { window.qazi.dismiss(n.id); dropHistory(n.id); } };
     if (!st.openGroups.has(k)) {
-      const { row, x, tm } = line(list[0], 'pile'); x.title = 'Dismiss all ' + list.length; row.title = 'Click to see all ' + list.length;
+      const { row, x, tm } = line(list[0], 'pile'); x.title = 'Dismiss all ' + list.length;
       const c = document.createElement('span'); c.className = 'count'; c.textContent = list.length; row.insertBefore(c, tm);
       row.addEventListener('click', () => { st.openGroups.add(k); const y = stackList.scrollTop; renderStack(); stackList.scrollTop = y; });
-      x.addEventListener('click', (e) => { e.stopPropagation(); dropAll(); });
+      x.addEventListener('click', (e) => { e.stopPropagation(); armed(x, null, dropAll); });
       stackList.appendChild(row);
     } else {
       const head = document.createElement('div'); head.className = 'row grouphead'; head.style.setProperty('--i', Math.min(i++, 6));
@@ -1279,7 +1365,7 @@ function renderStack() {
       const all = document.createElement('button'); all.className = 'go'; all.textContent = 'Clear';
       head.append(ic, nm, less, all);
       less.addEventListener('click', () => { st.openGroups.delete(k); const y = stackList.scrollTop; renderStack(); stackList.scrollTop = y; });
-      all.addEventListener('click', () => { st.openGroups.delete(k); dropAll(); });
+      all.addEventListener('click', () => armed(all, 'Sure?', () => { st.openGroups.delete(k); dropAll(); }));
       stackList.appendChild(head);
       list.forEach((n) => one(n, 'member'));
     }
@@ -1290,6 +1376,7 @@ function setStack(open, kind) {
   kind = kind || st.stackKind;
   if (st.stackOpen === open && (!open || kind === st.stackKind)) return;
   closeCtx();
+  disarm($('#stack-clear'));
   if (st.stackOpen && (st.stackKind === 'vault' || st.stackKind === 'notes' || st.stackKind === 'settings')) releaseKeys(true);
   if (st.stackOpen && st.stackKind === 'cmd' && (!open || kind !== 'cmd')) { st.cmdMode = false; if (st.typing) closeTyping(false); }
   if (st.stackOpen && st.stackKind === 'notes' && (!open || kind !== 'notes')) { st.remOpen = false; st.remEdit = null; }
@@ -1321,7 +1408,11 @@ function addHistory(n) {
   st.history.push(n);
   st.history.sort((a, b) => b.ts - a.ts);
   if (st.history.length > 60) st.history.length = 60;
-  if (st.stackOpen && st.stackKind === 'notifs') renderStack();
+  if (st.stackOpen && st.stackKind === 'notifs') {
+    const y = stackList.scrollTop, h = stackList.scrollHeight;
+    renderStack();
+    stackList.scrollTop = y > 4 ? y + (stackList.scrollHeight - h) : y;
+  }
 }
 function dropHistory(id) {
   const before = st.history.length;
@@ -1330,7 +1421,7 @@ function dropHistory(id) {
 }
 function onNotif(m) {
   const otpHit = st.otpDetect ? C.extractOtp(m.title, m.body, m.app) : null;
-  const n = { id: String(m.id), aumid: m.aumid, app: m.app, title: m.title, body: m.body, icon: m.icon, ts: m.ts || Date.now(), otp: otpHit ? otpHit.code : '', long: !!otpHit };
+  const n = { id: String(m.id), aumid: m.aumid, app: m.app, title: m.title, body: m.body, icon: m.icon, ts: m.ts || Date.now(), otp: otpHit ? otpHit.code : '', long: !!otpHit, urgent: !!otpHit };     // a login code cannot wait
   if (!n.title && !n.body) return;
   addHistory(n);
   if (m.old) return;                       // it was already waiting in the notification center
@@ -1339,11 +1430,14 @@ function onNotif(m) {
   showNotif(n);
 }
 $('#stack-clear').addEventListener('click', () => {
-  if (st.stackKind === 'files') { window.qazi.shelfClear(); return; }
-  if (st.stackKind === 'clips') { window.qazi.clipsClear(); return; }       // pinned entries stay
+  const b = $('#stack-clear');
+  if (st.stackKind === 'files') { window.qazi.shelfClear(); return; }       // only takes them off the shelf
+  if (st.stackKind === 'clips') { armed(b, 'Clear history? Click again', () => window.qazi.clipsClear()); return; }       // pinned entries stay
   if (st.stackKind !== 'notifs') return;
-  st.history = []; st.unseen = 0; updateBadge(); renderStack();
-  window.qazi.clearNotifs();
+  armed(b, 'Clear all ' + st.history.length + '? Click again', () => {
+    st.history = []; st.unseen = 0; updateBadge(); renderStack();
+    window.qazi.clearNotifs();
+  });
 });
 
 // ------------------------------------------------------------ file shelf
@@ -1361,11 +1455,11 @@ function setShelf(list) {
   const box = $('#hd-files'); box.textContent = '';
   st.shelf.slice(-5).forEach((f) => {
     const el = document.createElement('div'); el.className = 'hf'; el.dataset.path = f.path; el.draggable = true;
-    el.title = f.name + ' — drag it out to drop it somewhere, click to show it in its folder';
+    el.title = f.name;
     const ic = document.createElement('span'); ic.className = 'ic';
     if (f.icon) ic.style.backgroundImage = `url(data:image/png;base64,${f.icon})`; else ic.innerHTML = svg('file');
     el.appendChild(ic);
-    if (n === 1) { const nm = document.createElement('span'); nm.className = 'nm'; nm.dir = 'auto'; nm.textContent = f.name; el.appendChild(nm); }
+    if (n === 1) { const nm = document.createElement('span'); nm.className = 'nm'; nm.dir = 'ltr'; nm.textContent = f.name; el.appendChild(nm); }
     const rm = document.createElement('button'); rm.className = 'rm'; rm.title = 'Let go of it (the file itself is not touched)'; rm.innerHTML = svg('close');
     el.appendChild(rm);
     el.addEventListener('dragstart', (e) => { e.preventDefault(); window.qazi.shelfDrag([f.path]); });
@@ -1448,6 +1542,13 @@ const THEMES = {
   lava: { name: 'Lava', pal: ['#e02a0c', '#ff7a18', '#ffd24a'] },
   ice: { name: 'Ice', pal: ['#5aa9e6', '#9fd3f7', '#e9f6ff'] },
 };
+// Minimal themes are plain surfaces drawn by the stylesheet; the animated ones are the painted skins above.
+const MINIMAL = { black: 'Black', graphite: 'Graphite', paper: 'Paper', sand: 'Sand', smoke: 'Smoke', hairline: 'Hairline', midnight: 'Midnight' };
+const ANIMATED = ['nebula', 'crystal', 'ember', 'reactor', 'venom', 'aurora', 'neon', 'snow'];
+const LIGHT = { paper: '#18181b', sand: '#3a2c1c' };      // light surfaces: the text and the bars on the pill turn to ink
+const ALL_SKINS = [...Object.keys(MINIMAL), ...ANIMATED];
+const themeName = (id) => MINIMAL[id] || (THEMES[id] ? THEMES[id].name : id);
+const EYES = [['classic', 'Classic'], ['dots', 'Dots'], ['lines', 'Lines'], ['robot', 'Robot'], ['pixel', 'Pixel'], ['googly', 'Googly'], ['cat', 'Cat'], ['visor', 'Visor']];
 const palette = DEFAULT_PAL;
 let lookNow = null, lookDrawn = 'sky';
 function applyPal() {       // the accent colours (glow, switches) follow whatever the pill is wearing
@@ -1457,11 +1558,11 @@ function applyPal() {       // the accent colours (glow, switches) follow whatev
 }
 // The sky is always this violet, whatever the cover looks like (a cover's colours once turned it brown or gold).
 function setArt(b64) {
-  const art = $('#art');
-  if (!b64) { art.style.backgroundImage = ''; art.innerHTML = svg('note'); return; }
+  const arts = [$('#art'), $('#mini-art')];
+  if (!b64) { for (const art of arts) { art.style.backgroundImage = ''; art.innerHTML = svg('note'); } return; }
   const url = `data:image/png;base64,${b64}`;
   const img = new Image();
-  img.onload = () => { art.style.backgroundImage = `url(${url})`; art.innerHTML = ''; };
+  img.onload = () => { for (const art of arts) { art.style.backgroundImage = `url(${url})`; art.innerHTML = ''; } };
   img.onerror = () => setArt(null);
   img.src = url;
 }
@@ -1479,7 +1580,7 @@ function onMedia(m) {
     $('#m-title').textContent = m.title || 'Unknown title';
     if (!st.scrubbing) $('#m-artist').textContent = m.artist || '';
     if (musicOn()) {
-      if (m.key !== was.key && m.playing && !st.menuMode) { st.revealUntil = Date.now() + 3000; if (was.key) bump(); }   // announce the new track
+      if (m.key !== was.key && m.playing && !st.menuMode) { st.revealUntil = st.announceUntil = Date.now() + 3000; if (was.key) bump(); }   // announce the new track
     }
     if (!m.playing && was.playing) st.pausedAt = Date.now();
   }
@@ -1538,11 +1639,18 @@ window.qazi.onHelper((m) => {
   else if (m.t === 'thumb') { if (m.key === st.media.key || !st.media.key) setArt(m.data); }
   else if (m.t === 'notif') onNotif(m);
   else if (m.t === 'notifGone') dropHistory(String(m.id));
-  else if (m.t === 'cover') { st.covered = !!m.covered; st.full = !!m.full; render(); }
+  else if (m.t === 'cover') {
+    const was = st.full; st.covered = !!m.covered; st.full = !!m.full; render();
+    if (was && !st.full) {
+      const n = st.missed; st.missed = 0;
+      if (n) showNotif({ app: 'While you were busy', title: n + (n === 1 ? ' notification' : ' notifications'), body: 'click to see them', action: 'inbox' });
+      st.later.splice(0).forEach(showNotif);
+    }
+  }
   else if (m.t === 'bt') {
     if (!st.deviceAlerts) return;
     const audio = /bud|pod|head|ear|speaker|sound|audio|jbl|sony|bose|beats|wh-|wf-|anker|jabra/i.test(m.name);
-    showHud(audio ? 'headphones' : 'bluetooth', m.name, m.on ? 'Connected' : 'Disconnected', 2600, m.on ? 'blue pop' : 'faded');
+    showHud(audio ? 'headphones' : 'bluetooth', m.name, m.on ? 'Connected' : 'Disconnected', 2600, m.on ? 'blue pop' : 'faded', { ambient: true });
   }
   else if (m.t === 'update') {
     st.update = m.version; syncToolStates();
@@ -1553,14 +1661,15 @@ window.qazi.onHelper((m) => {
   else if (m.t === 'net') {
     const was = st.net; st.net = { online: !!m.online, vpn: m.vpn || '', proxy: !!m.proxy }; paintStatus();
     if (m.first) return;
-    if (was.online !== st.net.online) showHud(st.net.online ? 'wifi' : 'wifioff', 'Internet', st.net.online ? 'Back online' : 'No connection', 2800, st.net.online ? 'green pop' : 'red pop');
-    else if (was.vpn !== st.net.vpn) showHud('shield', 'VPN', st.net.vpn ? 'On · ' + st.net.vpn : 'Off', 2600, st.net.vpn ? 'green pop' : 'faded');
-    else if (was.proxy !== st.net.proxy) showHud('shield', 'Proxy', st.net.proxy ? 'On' : 'Off', 2200, st.net.proxy ? 'green pop' : 'faded');
+    const quietly = { ambient: true };
+    if (was.online !== st.net.online) showHud(st.net.online ? 'wifi' : 'wifioff', 'Internet', st.net.online ? 'Back online' : 'No connection', 2800, st.net.online ? 'green pop' : 'red pop', quietly);
+    else if (was.vpn !== st.net.vpn) showHud('shield', 'VPN', st.net.vpn ? 'On · ' + st.net.vpn : 'Off', 2600, st.net.vpn ? 'green pop' : 'faded', quietly);
+    else if (was.proxy !== st.net.proxy) showHud('shield', 'Proxy', st.net.proxy ? 'On' : 'Off', 2200, st.net.proxy ? 'green pop' : 'faded', quietly);
   }
   else if (m.t === 'sensors') {
     const was = st.sensors; st.sensors = { mic: m.mic || [], cam: m.cam || [] }; paintStatus();
-    if (st.sensors.cam.length && !was.cam.length) showHud('cam', 'Camera', 'in use · ' + st.sensors.cam[0], 2600, 'green pop');
-    else if (st.sensors.mic.length && !was.mic.length) showHud('mic', 'Microphone', 'in use · ' + st.sensors.mic[0], 2600, 'amber pop');
+    if (st.sensors.cam.length && !was.cam.length) showHud('cam', 'Camera', 'in use · ' + st.sensors.cam[0], 2600, 'green pop', { ambient: true });
+    else if (st.sensors.mic.length && !was.mic.length) showHud('mic', 'Microphone', 'in use · ' + st.sensors.mic[0], 2600, 'amber pop', { ambient: true });
   }
   else if (m.t === 'vol') {
     if (Date.now() - st.volLocalAt < 1000) return;       // echo of our own scrolling
@@ -2132,13 +2241,13 @@ function drawLook(t, dt, live) {
   g.clearRect(0, 0, SKY_W, SKY_H);
   if (skyA < 0.01) return;
   // behind a row of buttons or a line of text the skin steps back, so everything stays easy to read
-  const want = cur === 'idle' || ['snow', 'cloud', 'water', 'lava', 'ice'].includes(lookDrawn) ? 1 : cur === 'media' || cur === 'held' ? 0.72 : lookDrawn === 'sky' ? 0.8 : 0.55;
+  const want = cur === 'idle' || ['snow', 'cloud', 'water', 'lava', 'ice'].includes(lookDrawn) ? 1 : cur === 'media' || cur === 'mini' || cur === 'held' ? 0.72 : lookDrawn === 'sky' ? 0.8 : 0.55;
   dimA += (want - dimA) * 0.18;
   const W = island.clientWidth, x0 = (SKY_W - W) / 2;
   (PAINT[lookDrawn] || paintSky)(g, t, dt, x0, x0 + W, W, skyA * dimA * (live || ['snow', 'cloud', 'water', 'lava', 'ice'].includes(lookDrawn) ? 1 : 0.9));
   g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
 }
-const barsC = $('#bars'), barsG = barsC.getContext('2d');
+const barsC = $('#bars'), barsG = barsC.getContext('2d'), miniBarsC = $('#mini-bars');
 let idleFrames = 0, lastT = 0, lastPaint = 0;
 // The animation loop asks for the next frame only as soon as it is needed: every screen refresh while something
 // moves, a few times a second while the pill rests or is tucked away, so an idle pill does not wake the web view.
@@ -2148,8 +2257,9 @@ function frame(t) {
 }
 function frameBody(t) {
   const playing = st.media.playing && musicOn();
-  const plain = st.skin === 'black' || st.skin === 'neon';      // nothing to paint at rest (the neon ring is pure CSS)
-  const look = !plain ? st.skin : playing && st.visuals && st.react ? 'sky' : null;      // one theme for everything; plain black gets the night sky while music plays
+  const plain = st.skin in MINIMAL || st.skin === 'neon';      // nothing to paint at rest (the neon ring is pure CSS)
+  const nightly = st.skin === 'black' || st.skin === 'neon';
+  const look = !plain ? st.skin : nightly && playing && st.visuals && st.react ? 'sky' : null;      // one theme for everything; plain black gets the night sky while music plays
   if (look !== lookNow) {
     if (look && lookNow) skyA = Math.min(skyA, 0.2);       // one skin gives way to another: fade the new one in
     lookNow = look; applyPal();
@@ -2182,10 +2292,11 @@ function frameBody(t) {
     levels.set(keep); bass = b; bassSlow = bs; energy = e;
   }
 
-  if (cur === 'media') {
-    const w = barsC.width, h = barsC.height, n = 5, bw = 6, gap = 5, x0 = (w - (n * bw + (n - 1) * gap)) / 2;
+  if (cur === 'media' || cur === 'mini') {
+    const c = cur === 'media' ? barsC : miniBarsC, barsG = c.getContext('2d');
+    const w = c.width, h = c.height, n = 5, bw = 6, gap = 5, x0 = (w - (n * bw + (n - 1) * gap)) / 2;
     barsG.clearRect(0, 0, w, h);
-    barsG.fillStyle = document.body.classList.contains('daylight') ? '#18222f' : '#fff';
+    barsG.fillStyle = LIGHT[st.skin] || (document.body.classList.contains('daylight') ? '#18222f' : '#fff');
     for (let i = 0; i < n; i++) {
       const v = clamp(levels[1 + i * 4] * 1.5, 0.14, 1), bh = v * (h - 4);
       barsG.beginPath(); barsG.roundRect(x0 + i * (bw + gap), (h - bh) / 2, bw, bh, 3); barsG.fill();
@@ -2273,12 +2384,14 @@ $('#i-power').addEventListener('click', (e) => {
   st.holdUntil = Date.now() + 5000;
   setStack(true, 'power');
 });
+// while themes are picked the pill shows its face, not the menu: a click on it closes Settings
+views.idle.addEventListener('click', () => { if (st.stackOpen && st.stackKind === 'settings') setStack(false); });
 function tick() {
   const d = new Date(), hm = pad(d.getHours()) + ':' + pad(d.getMinutes());
   const left = timer.running ? Math.max(0, timer.endAt - Date.now()) : timer.left;
   if (timer.running && left <= 0) {
     timer.running = false; timer.left = 0; timer.done = true;
-    beep(); showNotif({ app: 'Timer', title: 'Time is up', body: '' });
+    beep(); showNotif({ app: 'Timer', title: 'Time is up', body: '', urgent: true });
   }
   const it = $('#i-time');
   it.textContent = timer.running ? mmss(left) : hm;
@@ -2290,8 +2403,9 @@ function tick() {
   if (td.textContent !== dt) td.textContent = dt;
   $('#tm-time').textContent = mmss(left);
   $('#tm-time').classList.toggle('done', timer.done);
-  $('#m-timer').textContent = timer.running ? mmss(left) : '';
+  $('#m-timer').textContent = $('#mini-timer').textContent = timer.running ? mmss(left) : '';
   views.media.classList.toggle('timing', timer.running);
+  views.mini.classList.toggle('timing', timer.running);
   setIcon($('#tm-start'), timer.running ? 'pause' : 'play');
 }
 let tickN = 0;
@@ -2303,13 +2417,13 @@ if (navigator.getBattery) {
     b.addEventListener('chargingchange', () => {       // charger plugged in / pulled out
       if (!st.deviceAlerts) return;
       const pct = Math.round(b.level * 100) + '%';
-      if (b.charging) showHud('bolt', 'Charging', pct, 2600, 'green pop'); else showHud('plug', 'On battery', pct, 2400, 'faded');
+      if (b.charging) showHud('bolt', 'Charging', pct, 2600, 'green pop', { ambient: true }); else showHud('plug', 'On battery', pct, 2400, 'faded', { ambient: true });
     });
     const paint = () => {
       const pct = Math.round(b.level * 100);
       // desktops report a permanently full, charging battery — don't show that
       $('#t-bat').textContent = b.charging && pct === 100 ? '' : pct + '%' + (b.charging ? ' ⚡' : '');
-      if (!b.charging && b.level <= 0.15 && !warned) { warned = true; showNotif({ app: 'Battery', title: 'Low battery', body: pct + '% left — plug in your charger' }); }
+      if (!b.charging && b.level <= 0.15 && !warned) { warned = true; showNotif({ app: 'Battery', title: 'Low battery', body: pct + '% left — plug in your charger', urgent: true }); }
       if (b.charging) warned = false;
     };
     paint(); b.addEventListener('levelchange', paint); b.addEventListener('chargingchange', paint);
@@ -2324,7 +2438,7 @@ function runTool(a) {
     setStack(!(st.stackOpen && st.stackKind === 'files'), 'files'); return;
   }
   if (a === 'mon') { setStack(!(st.stackOpen && st.stackKind === 'mon'), 'mon'); return; }
-  if (a === 'timer') { setStack(false); st.manual = 'timer'; render(); return; }
+  if (a === 'timer') { setStack(false); st.manual = 'timer'; st.stickUntil = Date.now() + 5000; render(); return; }      // the pill shrinks away from the pointer: wait for it
   if (a === 'settings') { setStack(!(st.stackOpen && st.stackKind === 'settings'), 'settings'); return; }
   if (a === 'notes') { setStack(!(st.stackOpen && st.stackKind === 'notes'), 'notes'); return; }
   if (a === 'beam') { setStack(!(st.stackOpen && st.stackKind === 'beam'), 'beam'); return; }
@@ -2433,7 +2547,7 @@ inText.addEventListener('keydown', (e) => {
     markCmdSel();
     return;
   }
-  if (e.key === 'Enter') { e.preventDefault(); answer(inText.value); }
+  if (e.key === 'Enter') { e.preventDefault(); if (!(e.repeat && st.cmdMode)) answer(inText.value); }
   else if (e.key === 'Escape') { e.preventDefault(); answer(null); }
 });
 $('#in-ok').addEventListener('click', () => answer(inText.value));
@@ -2493,7 +2607,7 @@ function openCmd() {
   st.cmdMode = true; st.cmdQ = ''; st.cmdSel = 0; askKeep = false; askStay = false; askAt = Date.now();
   setIcon($('#in-icon'), 'cmd');
   inText.type = 'text';
-  inText.placeholder = 'Command, calc, “shutdown 30m”, “15 رمضان”, search…';
+  inText.placeholder = 'Search, calculate or type a command…';
   inText.value = '';
   $('#in-hint').textContent = '↵';
   st.keys = false; st.typing = true;
@@ -2634,7 +2748,7 @@ function buildCmdList(raw) {
     { id: 'lock', icon: 'lock', title: 'Lock PC', sub: 'Lock Windows screen now', keys: 'lock screen قفل سیستم', tag: 'Power', tagCls: 'pwr', noRestore: true, run: () => window.qazi.powerNow('lock') },
     { id: 'sleepnow', icon: 'moon', title: 'Sleep PC Now', sub: 'Put computer to sleep immediately', keys: 'sleep suspend خواب الان', tag: 'Power', tagCls: 'pwr', noRestore: true, run: () => window.qazi.powerNow('sleep') },
     { id: 'mute', icon: 'muted', title: st.mute ? 'Unmute Audio' : 'Mute Audio', sub: 'Toggle system mute', keys: 'mute unmute sound audio سایلنت بیصدا صدا', tag: 'Audio', run: () => window.qazi.toggleMute() },
-    { id: 'bin', icon: 'trash', title: 'Empty Recycle Bin', sub: 'Permanently empty Windows Recycle Bin', keys: 'empty recycle bin trash سطل زباله', tag: 'System', run: async () => { const ok = await window.qazi.powerNow('empty_bin'); showHud('trash', 'Recycle Bin', ok ? 'emptied' : 'already empty', 1900, ok ? 'green' : 'faded'); } },
+    { id: 'bin', icon: 'trash', title: 'Empty Recycle Bin', sub: 'Permanently empty Windows Recycle Bin', confirm: 'Press Enter again — this cannot be undone', keys: 'empty recycle bin trash سطل زباله', tag: 'System', run: async () => { const ok = await window.qazi.powerNow('empty_bin'); showHud('trash', 'Recycle Bin', ok ? 'emptied' : 'already empty', 1900, ok ? 'green' : 'faded'); } },
   ];
   if (st.pinsCount > 0) {
     ACTIONS.unshift({ id: 'closepins', icon: 'close', title: `Close All Pinned Screenshots (${st.pinsCount})`, sub: 'Dismiss every floating pin', keys: 'close pins clear بستن پین ها', tag: 'Pin', run: async () => { const n = await window.qazi.pinsCloseAll(); showHud('pinshot', 'Closed ' + n + ' pin' + (n === 1 ? '' : 's'), '', 1800, 'faded'); } });
@@ -2673,6 +2787,7 @@ function buildCmdList(raw) {
   return out.slice(0, 12);
 }
 function updateCmd() {
+  st.cmdArm = '';
   st.cmdList = buildCmdList(st.cmdQ);
   st.cmdSel = clamp(st.cmdSel, 0, Math.max(0, st.cmdList.length - 1));
   const top = st.cmdList[0];
@@ -2686,6 +2801,9 @@ function markCmdSel() {
   });
 }
 function runCmdItem(item) {
+  if (item.confirm && st.cmdArm !== item.id) { st.cmdArm = item.id; st.cmdArmAt = performance.now(); renderStack(); return; }
+  if (item.confirm && performance.now() - st.cmdArmAt < 400) return;
+  st.cmdArm = '';
   closeCmd(!item.noRestore);
   try { item.run(); } catch { /* ignore */ }
 }
@@ -2697,14 +2815,14 @@ function renderCmd() {
     stackList.appendChild(e); return;
   }
   st.cmdList.forEach((it, i) => {
-    const row = document.createElement('div');
-    row.className = 'row cmd' + (i === st.cmdSel ? ' sel' : '');
+    const row = document.createElement('div'), sure = !!it.confirm && st.cmdArm === it.id;
+    row.className = 'row cmd' + (i === st.cmdSel ? ' sel' : '') + (sure ? ' sure' : '');
     row.style.setProperty('--i', Math.min(i, 6));
     const ic = document.createElement('div'); ic.className = 'ic plain'; ic.innerHTML = svg(it.icon || 'cmd');
     const box = document.createElement('span'); box.className = 'mqbox'; box.dir = 'auto';
     const mq = document.createElement('span'); mq.className = 'mq';
     const b = document.createElement('b'); b.textContent = it.title; mq.appendChild(b);
-    if (it.sub) mq.appendChild(document.createTextNode(it.sub));
+    if (it.sub) mq.appendChild(document.createTextNode(' ' + (sure ? it.confirm : it.sub)));
     box.appendChild(mq);
     row.append(ic, box);
     if (it.tag) {
@@ -2855,9 +2973,10 @@ function renderRemPicker() {
     const gStr = `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`;
     const sStr = `${sd} ${C.SHAMSI_FA[sm - 1]} ${sy}`;
     const qStr = `${qd} ${C.QAMARI_FA[qm - 1]} ${qy}`;
-    prev.textContent = past
-      ? `زمان انتخاب‌شده گذشته است (${sStr} · ${pad(hh)}:${pad(mm)})`
-      : `شمسی: ${sStr}  ·  قمری: ${qStr}  ·  ${gStr} ${pad(hh)}:${pad(mm)}`;
+    prev.textContent = ''; prev.dir = 'rtl';
+    for (const t of past ? ['زمان انتخاب‌شده گذشته است', `${sStr} · ${pad(hh)}:${pad(mm)}`] : [`شمسی: ${sStr}`, `قمری: ${qStr}`, `${gStr} ${pad(hh)}:${pad(mm)}`]) {
+      const part = document.createElement('bdi'); part.textContent = t; prev.appendChild(part);
+    }
   }
 
   for (const [id, label] of calDefs) {
@@ -2914,7 +3033,6 @@ function renderNotes() {
   }
   st.notes.forEach((n, i) => {
     const row = document.createElement('div'); row.className = 'row clip note' + (n.pinned ? ' pinned' : '') + (n.remind && n.fired ? ' done' : ''); row.dataset.id = n.id; row.style.setProperty('--i', Math.min(i, 6));
-    row.title = 'Click to copy — double-click to edit · Right-click for more';
     const pin = document.createElement('button'); pin.className = 'pin'; pin.title = n.pinned ? 'Unpin' : 'Pin on top'; pin.innerHTML = svg(n.pinned ? 'pinned' : 'pin');
     const box = document.createElement('span'); box.className = 'mqbox'; box.dir = 'auto';
     const mq = document.createElement('span'); mq.className = 'mq'; mq.textContent = n.text.replace(/\s+/g, ' ');
@@ -2942,7 +3060,7 @@ function renderNotes() {
     row.addEventListener('click', () => { clearTimeout(clickT); clickT = setTimeout(() => { window.qazi.copy(n.text); flash('Copied — paste with Ctrl+V'); }, 230); });
     row.addEventListener('dblclick', () => { clearTimeout(clickT); quickNote(n); });
     pin.addEventListener('click', (e) => { e.stopPropagation(); window.qazi.notePin(n.id).then(setNotes); });
-    x.addEventListener('click', (e) => { e.stopPropagation(); window.qazi.noteRemove(n.id).then(setNotes); });
+    x.addEventListener('click', (e) => { e.stopPropagation(); armed(x, null, () => window.qazi.noteRemove(n.id).then(setNotes)); });
     stackList.appendChild(row);
   });
 }
@@ -2953,7 +3071,7 @@ setInterval(() => {
     if (!n.remind || n.fired || n.remind > now) continue;
     n.fired = true;
     window.qazi.noteFired(n.id).then(setNotes);
-    beep(); showNotif({ app: 'Reminder', title: n.text.replace(/\s+/g, ' '), body: '', long: true, action: 'note' });
+    beep(); showNotif({ app: 'Reminder', title: n.text.replace(/\s+/g, ' '), body: '', long: true, action: 'note', urgent: true });
   }
 }, 3000);
 
@@ -3184,7 +3302,6 @@ function renderVault() {
   list.forEach((v, i) => {
     const row = document.createElement('div'); row.className = 'row vault' + (showSel && i === st.vaultSel ? ' sel' : ''); row.style.setProperty('--i', Math.min(i + 1, 6));
     row.dataset.id = v.id;
-    row.title = 'Click to copy the password (30s) · Right-click for more';
     const ic = document.createElement('div'); ic.className = 'ic'; ic.textContent = (v.site || '•').trim().charAt(0).toUpperCase();
     const box = document.createElement('span'); box.className = 'mqbox'; box.dir = 'auto';
     const mq = document.createElement('span'); mq.className = 'mq'; const b = document.createElement('b'); b.textContent = v.site || 'Untitled'; mq.appendChild(b);
@@ -3279,7 +3396,7 @@ function beamPaint() {
   if (j) {
     card.querySelector('.liq').style.height = (10 + j.p * 90).toFixed(1) + '%';
     card.querySelector('.pct').textContent = Math.round(j.p * 100) + '%';
-    card.querySelector('.tank .nm').textContent = j.name + (more > 0 ? '  +' + more : '');
+    card.querySelector('.tank .nm').textContent = j.name + (more > 0 ? '  \u2066+' + more + '\u2069' : '');
     card.querySelector('.beam-side b').textContent = j.dir === 'in' ? 'Receiving from your phone' : 'Sending to your phone';
   } else if (done) {
     card.querySelector('.liq').style.height = '100%';
@@ -3311,7 +3428,7 @@ function renderBeam() {
       const log = document.createElement('div'); log.className = 'beam-log';
       past.forEach((j) => {
         const li = document.createElement('div'); li.className = j.ok ? '' : 'bad'; li.title = j.name + (j.ok ? (j.dir === 'in' ? ' — received' : ' — sent') : ' — stopped');
-        li.innerHTML = svg(j.dir === 'in' ? 'download' : 'phone'); const n = document.createElement('span'); n.textContent = j.name; n.dir = 'auto'; li.appendChild(n);
+        li.innerHTML = svg(j.dir === 'in' ? 'download' : 'phone'); const n = document.createElement('span'); n.textContent = j.name; n.dir = 'ltr'; li.appendChild(n);
         if (j.dir === 'in' && j.ok) { li.classList.add('can'); li.addEventListener('click', () => setStack(true, 'files')); }
         log.appendChild(li);
       });
@@ -3336,10 +3453,10 @@ function renderBeam() {
 }
 window.qazi.onBeam((m) => {
   const open = st.stackOpen && st.stackKind === 'beam';
-  if (m.t === 'peer') { if (!beam.peer) { beamLink(true); emote('happy', 1200); if (open) renderStack(); else showHud('phone', 'Phone connected', '', 1800, 'green'); } return; }
+  if (m.t === 'peer') { if (!beam.peer) { beamLink(true); emote('happy', 1200); if (open) renderStack(); else showHud('phone', 'Phone connected', '', 1800, 'green', { ambient: true }); } return; }
   if (m.t === 'left') { if (beam.peer) { beamLink(false); if (open) renderStack(); } return; }
   if (m.t === 'closed' && (!beam.info || (beam.info.id && m.id && beam.info.id !== m.id))) return;      // an older opening ending: not this one
-  if (m.t === 'closed') { const was = beam.peer; beamLink(false); beam.info = null; if (open) setStack(false); else if (was) showHud('phone', 'Phone disconnected', '', 1800, 'faded'); return; }
+  if (m.t === 'closed') { const was = beam.peer; beamLink(false); beam.info = null; if (open) setStack(false); else if (was) showHud('phone', 'Phone disconnected', '', 1800, 'faded', { ambient: true }); return; }
   if (m.t === 'text') { st.muteClipUntil = Date.now() + 1500; showHud('phone', 'From your phone', String(m.text).replace(/\s+/g, ' ') + ' · copied', 3200, 'green pop'); return; }
   let j = beam.jobs.find((x) => !x.done && x.dir === m.dir && x.name === m.name);
   if (!j) { j = { name: m.name, dir: m.dir, p: 0, done: false, ok: false, at: Date.now() }; beam.jobs.push(j); if (beam.jobs.length > 30) beam.jobs.shift(); }
@@ -3353,7 +3470,7 @@ window.qazi.onBeam((m) => {
     return;
   }
   if (open) beamPaint();
-  else if (!st.typing) showHud(m.dir === 'in' ? 'download' : 'phone', Math.round(j.p * 100) + '%', m.name, 900, 'faded');
+  else if (!st.typing) showHud(m.dir === 'in' ? 'download' : 'phone', Math.round(j.p * 100) + '%', m.name, 900, 'faded', { quiet: true });
 });
 
 // ------------------------------------------------------------ system monitor: three glasses under the pill
@@ -3384,19 +3501,21 @@ function drawSpark(cv) {
   g.clearRect(0, 0, W, H);
   const cs = getComputedStyle(document.documentElement), c1 = cs.getPropertyValue('--c1').trim() || '#33199a', c3 = cs.getPropertyValue('--c3').trim() || '#7a55f0';
   const path = (arr) => { g.beginPath(); arr.forEach((v, i) => { const x = W - (arr.length - 1 - i) * (W / (n - 1)), y = H - 4 - clamp(v / mon.top, 0, 1) * (H - 14); if (i) g.lineTo(x, y); else g.moveTo(x, y); }); };
-  if (mon.down.length > 1) {
-    path(mon.down); g.lineTo(W, H); g.lineTo(W - (mon.down.length - 1) * (W / (n - 1)), H); g.closePath();
+  const full = (a) => (a.length && a.length < n ? [...Array(n - a.length).fill(a[0]), ...a] : a);      // a line right away, not a sliver at the edge
+  const down = full(mon.down), up = full(mon.up);
+  if (down.length > 1) {
+    path(down); g.lineTo(W, H); g.lineTo(W - (down.length - 1) * (W / (n - 1)), H); g.closePath();
     const gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, c3); gr.addColorStop(1, c1);
     g.globalAlpha = 0.85; g.fillStyle = gr; g.fill(); g.globalAlpha = 1;
-    path(mon.down); g.strokeStyle = '#fff'; g.lineWidth = 2; g.lineJoin = 'round'; g.globalAlpha = 0.9; g.stroke();
-    path(mon.up); g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.setLineDash([4, 5]); g.globalAlpha = 0.55; g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
+    path(down); g.strokeStyle = '#fff'; g.lineWidth = 2; g.lineJoin = 'round'; g.globalAlpha = 0.9; g.stroke();
+    path(up); g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.setLineDash([4, 5]); g.globalAlpha = 0.55; g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
   }
 }
 function paintMon(m) {
   if (m !== mon.last) { mon.down.push(m.down); mon.up.push(m.up); if (mon.down.length > 60) { mon.down.shift(); mon.up.shift(); } }
   mon.last = m;
   const has = m.gpu !== null && m.gpu !== undefined;
-  if (mon.gpu !== has) { mon.gpu = has; if (st.stackOpen && st.stackKind === 'mon') { renderStack(); return; } }
+  if (mon.gpu !== has) { mon.gpu = has; if (st.stackOpen && st.stackKind === 'mon') { renderStack(); const c = $('.mon-card'); if (c) c.classList.add('still'); return; } }
   const card = $('.mon-card'); if (!card) return;
   const set = (id, level, big, small, hot) => {
     const g = card.querySelector(`[data-id="${id}"]`); if (!g) return;
@@ -3420,7 +3539,7 @@ window.qazi.onMon(paintMon);
 let flowT = 0;
 window.qazi.onDownloading((d) => {
   if (st.typing || st.notif) return;
-  showHud('download', d.have + ' · ' + d.speed, d.name, 1600, 'faded');
+  showHud('download', d.have + ' · ' + d.speed, d.name, 1600, 'faded', { quiet: true });
   island.classList.add('flow'); clearTimeout(flowT); flowT = setTimeout(() => island.classList.remove('flow'), 1700);
 });
 
@@ -3512,7 +3631,7 @@ window.qazi.onPower(applyPower);
 window.qazi.onPowerWarn((w) => {
   const lbl = w.action === 'sleep' ? 'Sleeping' : w.action === 'restart' ? 'Restarting' : 'Shutting down';
   beep();
-  showNotif({ app: 'Power Timer', title: lbl + ' in 1 minute', body: 'Click here to cancel immediately', action: 'power-cancel', long: true });
+  showNotif({ app: 'Power Timer', title: lbl + ' in 1 minute', body: 'Click here to cancel immediately', action: 'power-cancel', long: true, urgent: true });
 });
 function renderPower() {
   $('#stack-clear').classList.add('hidden');
@@ -3603,14 +3722,13 @@ const SETTINGS = {
   autoUpdate: ['toggle', 'Update automatically', 'Installs when you step away'],
   noteHotkey: ['toggle', 'Keyboard shortcuts', 'Ctrl+Alt + Space / N / T / P / Q'],
   tour: ['button', 'What Peeky can do', '', 'Show me'],
-  skin: ['swatch', 'Theme', '', ['black', 'nebula', 'crystal', 'ember', 'reactor', 'venom', 'aurora', 'neon', 'snow']],        // cloud, water, lava and ice are parked until they are finished
   iconSize: ['seg', 'Icon size', '', [['normal', 'Normal'], ['large', 'Large']]],
-  musicReact: ['toggle', 'Theme moves with music'],
+  musicReact: ['toggle', 'Theme moves with music', 'The animated themes'],
   visuals: ['toggle', 'Night sky with music', 'On the black theme'],
-  face: ['seg', 'Resting pill shows', '', [['eyes', 'Eyes'], ['clock', 'Clock']]],
   calendar: ['seg', 'Date', '', [['gregorian', 'Greg.'], ['shamsi', 'Shamsi'], ['shamsi-fa', 'شمسی'], ['qamari', 'قمری'], ['both', 'Both']]],
   autoHide: ['toggle', 'Hide over windows', 'Tucks away while a window is underneath'],
   hideVideo: ['toggle', 'Stay out of videos', 'No player or alerts over a film or game'],
+  smallPlayer: ['toggle', 'Small player while music plays', 'Cover and waves; hover for the controls'],
   notifSeconds: ['step', 'A notification stays for', '', 2, 10, 's'],
   dnd: ['button', "Windows' own banners", 'Turn them off so they do not show twice', 'Open'],
   otpDetect: ['toggle', 'One-click OTP copy', 'Detects 2FA / verification codes in alerts'],
@@ -3627,12 +3745,88 @@ const SETTINGS = {
 const SETTINGS_TABS = [
   ['general', 'gear', 'General', ['autoStart', 'autoUpdate', 'noteHotkey', 'tour']],
   ['toolbar', 'branch', 'Toolbar', []],
-  ['look', 'drop', 'Look', ['skin', 'iconSize', 'musicReact', 'visuals', 'face', 'calendar']],
-  ['pill', 'eye', 'Behaviour', ['autoHide', 'hideVideo', 'notifSeconds', 'dnd']],
+  ['look', 'drop', 'Look', ['iconSize', 'musicReact', 'visuals', 'calendar']],      // under "More"; themes and eyes are cards
+  ['pill', 'eye', 'Behaviour', ['autoHide', 'hideVideo', 'smallPlayer', 'notifSeconds', 'dnd']],
   ['alerts', 'bell', 'Alerts', ['otpDetect', 'deviceAlerts', 'downloadAlerts', 'netAlerts', 'sensorDot', 'copyPreview']],
   ['tools', 'tray', 'Tools', ['shelf', 'clipHistory', 'smartCopy', 'beamDir']],
 ];
-let setTab = 'general';
+let setTab = 'general', lookTab = 'theme';      // the section, and the part of "Look" that is open
+
+// ---- the Look section: every theme and pair of eyes shown as a small pill, so the choice is what you will see
+function faceEl(eyes) {
+  const f = document.createElement('span');
+  if (eyes === 'clock') { const d = new Date(); f.className = 'mp-time'; f.textContent = pad(d.getHours()) + ':' + pad(d.getMinutes()); return f; }
+  f.className = 'face'; f.dataset.style = eyes; f.append(document.createElement('i'), document.createElement('i'));
+  return f;
+}
+// a still picture of an animated theme, painted by the same code that paints the pill (the stylesheet draws the others)
+function skinSnap(skin) {
+  if (!ANIMATED.includes(skin) || !PAINT[skin]) return null;
+  const off = document.createElement('canvas'); off.width = SKY_W; off.height = SKY_H;
+  const W = 100, x0 = (SKY_W - W) / 2;
+  PAINT[skin](off.getContext('2d'), 4000, 0, x0, x0 + W, W, 1);
+  const c = document.createElement('canvas'); c.width = 128; c.height = 54;
+  c.getContext('2d').drawImage(off, x0, 0, W, SKY_H, 0, 0, c.width, c.height);
+  return c;
+}
+function lookCard(kind, id, name) {
+  const b = document.createElement('button'); b.className = 'lk-card'; b.dataset.kind = kind; b.dataset.id = id;
+  const mp = document.createElement('span'); mp.className = 'mp';
+  const n = document.createElement('span'); n.textContent = name;
+  b.append(mp, n);
+  b.addEventListener('click', () => {
+    if (kind === 'skin') window.qazi.setSetting('skin', id);
+    else if (id === 'clock') window.qazi.setSetting('face', 'clock');
+    else { window.qazi.setSetting('eyes', id); if (st.face !== 'eyes') window.qazi.setSetting('face', 'eyes'); }
+    emote('happy', 900);
+  });
+  b.addEventListener('pointerenter', () => {       // the little face smiles when pointed at
+    const f = mp.querySelector('.face'); if (!f) return;
+    f.classList.add('happy'); setTimeout(() => f.classList.remove('happy'), 800);
+  });
+  return b;
+}
+// every card shows a theme and eyes together: redraw the ones that changed, and mark the chosen one
+function paintLook() {
+  const eyesNow = st.face === 'clock' ? 'clock' : st.eyes;
+  for (const b of $$('.lk-card')) {
+    const { kind, id } = b.dataset, mp = b.firstChild;
+    const skin = kind === 'skin' ? id : st.skin, eyes = kind === 'eyes' ? id : eyesNow;
+    const key = skin + ' ' + eyes;
+    if (mp.dataset.key !== key) {
+      mp.dataset.key = key; mp.dataset.skin = skin; mp.textContent = '';
+      const snap = skinSnap(skin); if (snap) mp.appendChild(snap);
+      mp.appendChild(faceEl(eyes));
+    }
+    const on = kind === 'skin' ? st.skin === id : eyesNow === id;
+    b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
+  }
+}
+function renderLook(pane, s) {
+  const seg = document.createElement('div'); seg.className = 'seg lk-seg';
+  for (const [id, text] of [['theme', 'Theme'], ['eyes', 'Eyes'], ['more', 'More']]) {
+    const bt = document.createElement('button'); bt.textContent = text; if (id === lookTab) bt.className = 'on';
+    bt.addEventListener('click', () => { lookTab = id; renderStack(); render(); });
+    seg.appendChild(bt);
+  }
+  pane.appendChild(seg);
+  if (lookTab === 'more') { for (const key of SETTINGS_TABS.find((t) => t[0] === 'look')[3]) pane.appendChild(settingRow(key, s)); return; }
+  const grid = (title, cls) => {
+    const h = document.createElement('div'); h.className = 'lk-h'; h.textContent = title;
+    const g = document.createElement('div'); g.className = 'lk-grid' + cls;
+    pane.append(h, g); return g;
+  };
+  if (lookTab === 'theme') {
+    for (const [title, ids] of [['Minimal', Object.keys(MINIMAL)], ['Animated', ANIMATED]]) {
+      const g = grid(title, '');
+      for (const id of ids) g.appendChild(lookCard('skin', id, themeName(id)));
+    }
+  } else {
+    const g = grid('The resting pill shows', ' three');
+    for (const [id, name] of EYES) g.appendChild(lookCard('eyes', id, name));
+    g.appendChild(lookCard('eyes', 'clock', 'Clock'));
+  }
+}
 
 function saveToolbar(next) {
   st.toolbar = C.normalizeToolbar(next);
@@ -3766,7 +3960,7 @@ function renderToolbarEditor(pane, s) {
     saveToolbar(next);
   });
   const rst = document.createElement('button'); rst.className = 'go'; rst.textContent = 'Reset';
-  rst.addEventListener('click', () => saveToolbar(C.cloneToolbar(C.DEFAULT_TOOLBAR)));
+  rst.addEventListener('click', () => armed(rst, 'Reset? Again', () => saveToolbar(C.cloneToolbar(C.DEFAULT_TOOLBAR))));
   acts.append(addBr, rst);
   brHead.append(brTitle, acts);
   brSec.appendChild(brHead);
@@ -3826,43 +4020,50 @@ function renderToolbarEditor(pane, s) {
   pane.appendChild(ed);
 }
 
+const toggleOn = (key, s) => (key === 'autoStart' ? !!s.autoStartOn : key === 'smallPlayer' ? s[key] === true : s[key] !== false);
+const folderName = (dir) => dir.replace(/[\\/]+$/, '').split(/[\\/]/).pop();
+// new values are written into the rows that are there: nothing is rebuilt, so nothing flickers and switches slide
+function patchSettings(s) {
+  if (setTab === 'look' && lookTab !== 'more') { if (!$('.lk-card')) return false; paintLook(); return true; }
+  const rows = $$('.set-pane .srow[data-key]');
+  if (!rows.length) return false;
+  for (const row of rows) {
+    const key = row.dataset.key, [type, , , a, b, unit] = SETTINGS[key], ctl = row.lastElementChild;
+    if (type === 'toggle') ctl.classList.toggle('on', toggleOn(key, s));
+    else if (type === 'seg') {
+      const now = s[key] || (key === 'iconSize' ? 'large' : a[0][0]);
+      for (const bt of ctl.children) bt.classList.toggle('on', bt.dataset.v === now);
+    } else if (type === 'step') ctl.querySelector('.num').textContent = clamp(Number(s[key]) || a, a, b) + unit;
+    else if (key === 'beamDir') { const dir = String(s.beamDir || ''); ctl.textContent = dir ? folderName(dir) : 'Ask the first time'; ctl.title = dir || 'The first file from the phone asks where to save'; }
+  }
+  return true;
+}
 function settingControl(key, s) {
   const [type, , , a, b, unit] = SETTINGS[key];
   if (type === 'toggle') {
-    const on = key === 'autoStart' ? !!s.autoStartOn : s[key] !== false;
-    const sw = document.createElement('button'); sw.className = 'sw' + (on ? ' on' : '');
-    sw.addEventListener('click', () => { sw.classList.toggle('on'); window.qazi.setSetting(key, !on); });
+    const sw = document.createElement('button'); sw.className = 'sw' + (toggleOn(key, s) ? ' on' : '');
+    sw.addEventListener('click', () => { const on = !sw.classList.contains('on'); sw.classList.toggle('on', on); window.qazi.setSetting(key, on); });
     return sw;
   }
   if (type === 'seg') {
     const seg = document.createElement('div'); seg.className = 'seg';
     const curVal = s[key] || (key === 'iconSize' ? 'large' : a[0][0]);
     for (const [val, text] of a) {
-      const bt = document.createElement('button'); bt.textContent = text; if (curVal === val) bt.className = 'on';
+      const bt = document.createElement('button'); bt.textContent = text; bt.dataset.v = val; if (curVal === val) bt.className = 'on';
       bt.addEventListener('click', () => window.qazi.setSetting(key, val));
       seg.appendChild(bt);
     }
     return seg;
   }
-  if (type === 'swatch') {
-    const now = s[key] || a[0], box = document.createElement('div'); box.className = 'sws';
-    for (const val of a) {
-      const bt = document.createElement('button'); bt.className = 'sw-' + val + (val === now ? ' on' : '');
-      bt.title = val === 'black' ? 'Plain black' : THEMES[val].name;
-      bt.addEventListener('click', () => window.qazi.setSetting(key, val));
-      box.appendChild(bt);
-    }
-    return box;
-  }
   if (type === 'step') {
     const cur = clamp(Number(s[key]) || a, a, b), box = document.createElement('div'); box.className = 'stepper';
-    const mk = (icon, d) => { const bt = document.createElement('button'); bt.className = 'ib small'; bt.innerHTML = svg(icon); bt.addEventListener('click', () => window.qazi.setSetting(key, clamp(cur + d, a, b))); return bt; };
+    const mk = (icon, d) => { const bt = document.createElement('button'); bt.className = 'ib small'; bt.innerHTML = svg(icon); bt.addEventListener('click', () => window.qazi.setSetting(key, clamp((Number(st.settings[key]) || a) + d, a, b))); return bt; };
     const num = document.createElement('span'); num.className = 'num'; num.textContent = cur + unit;
     box.append(mk('minus', -1), num, mk('plus', 1));
     return box;
   }
   const bt = document.createElement('button'); bt.className = 'go'; bt.textContent = a;
-  if (key === 'beamDir') { const dir = String(s.beamDir || ''); bt.textContent = dir ? dir.replace(/[\\/]+$/, '').split(/[\\/]/).pop() : 'Ask the first time'; bt.title = dir || 'The first file from the phone asks where to save'; bt.classList.add('path'); }
+  if (key === 'beamDir') { const dir = String(s.beamDir || ''); bt.textContent = dir ? folderName(dir) : 'Ask the first time'; bt.title = dir || 'The first file from the phone asks where to save'; bt.classList.add('path'); }
   bt.addEventListener('click', () => { if (key === 'tour') setStack(true, 'tour'); else if (key === 'beamDir') window.qazi.beamPickDir(); else window.qazi.action(key); });
   return bt;
 }
@@ -3891,18 +4092,11 @@ function renderSettings() {
   }
   if (setTab === 'toolbar') {
     renderToolbarEditor(pane, s);
+  } else if (setTab === 'look') {
+    renderLook(pane, s);
   } else {
     const tab = SETTINGS_TABS.find((t) => t[0] === setTab) || SETTINGS_TABS[0];
-    for (const key of tab[3]) {
-      const [type, label, hint] = SETTINGS[key];
-      const row = document.createElement('div'); row.className = 'srow' + (type === 'swatch' ? ' tall' : '');
-      const l = document.createElement('div'); l.className = 'lbl';
-      const b = document.createElement('b'); b.textContent = label; l.appendChild(b);
-      const sub = type === 'swatch' ? ((s[key] || 'black') === 'black' ? 'Black' : THEMES[s[key]] ? THEMES[s[key]].name : '') : hint;
-      if (sub) { const h = document.createElement('span'); h.textContent = sub; l.appendChild(h); }
-      row.append(l, settingControl(key, s));
-      pane.appendChild(row);
-    }
+    for (const key of tab[3]) pane.appendChild(settingRow(key, s));
   }
   if (setTab === 'general' && !st.update) {
     const row = document.createElement('div'); row.className = 'srow';
@@ -3919,6 +4113,16 @@ function renderSettings() {
   }
   card.append(tabs, pane);
   stackList.appendChild(card);
+  if (setTab === 'look') paintLook();      // the cards are in the page now
+}
+function settingRow(key, s) {
+  const [, label, hint] = SETTINGS[key];
+  const row = document.createElement('div'); row.className = 'srow'; row.dataset.key = key;
+  const l = document.createElement('div'); l.className = 'lbl';
+  const b = document.createElement('b'); b.textContent = label; l.appendChild(b);
+  if (hint) { const h = document.createElement('span'); h.textContent = hint; l.appendChild(h); }
+  row.append(l, settingControl(key, s));
+  return row;
 }
 // What Peeky can do: one row per feature, under the pill. A click on a row tries the thing itself.
 const TOUR = [
@@ -3973,13 +4177,14 @@ window.qazi.onHotkey((what) => {
 // ------------------------------------------------------------ the face
 const face = $('#i-face');
 let emoteT = 0;
+const MOODS = ['blink', 'wink', 'squint', 'wide', 'look-l', 'look-r', 'sleepy', 'happy'];
 function emote(name, ms) {
-  face.className = name; clearTimeout(emoteT);
-  emoteT = setTimeout(() => { face.className = ''; }, ms);
+  face.classList.remove(...MOODS); face.classList.add(name); clearTimeout(emoteT);
+  emoteT = setTimeout(() => face.classList.remove(name), ms);
 }
 const blink = () => emote('blink', 130);
 (function faceLoop() {
-  if (cur === 'idle' && !st.tucked && st.face === 'eyes' && !face.className) {
+  if (cur === 'idle' && !st.tucked && st.face === 'eyes' && !MOODS.some((m) => face.classList.contains(m))) {
     const r = Math.random(), night = new Date().getHours() < 6;
     if (night && r < 0.45) emote('sleepy', 2800);
     else if (r < 0.6) blink();
@@ -4010,11 +4215,18 @@ const applySettings = (s) => {
   st.shelfOn = s.shelf !== false;
   st.visuals = s.visuals !== false;
   st.otpDetect = s.otpDetect !== false;
+  st.smallPlayer = s.smallPlayer === true;
   st.iconSize = s.iconSize === 'normal' ? 'normal' : 'large';
   document.body.classList.toggle('icons-lg', st.iconSize === 'large');
   st.toolbar = C.normalizeToolbar(s.toolbar);
-  st.skin = ['nebula', 'crystal', 'ember', 'reactor', 'venom', 'aurora', 'neon', 'snow'].includes(s.skin) ? s.skin : 'black';
-  document.body.classList.toggle('skin-neon', st.skin === 'neon'); applyPal();
+  st.skin = ALL_SKINS.includes(s.skin) ? s.skin : 'black';
+  document.body.dataset.skin = st.skin;
+  document.body.classList.toggle('skin-neon', st.skin === 'neon');
+  document.body.classList.toggle('light', st.skin in LIGHT);
+  if (st.skin in LIGHT) skyA = 0;       // no dark skin fading out under dark text
+  st.eyes = EYES.some(([id]) => id === s.eyes) ? s.eyes : 'classic';
+  face.dataset.style = st.eyes;
+  applyPal();
   st.musicTheme = THEMES[s.musicTheme] ? s.musicTheme : 'sky';
   st.smartCopy = s.smartCopy !== false;
   st.react = s.musicReact !== false;
@@ -4024,7 +4236,7 @@ const applySettings = (s) => {
   st.settings = s; st.lastUser = s.lastUser || '';
   st.gen.len = Number(s.vaultLength) || 18; st.gen.symbols = s.vaultSymbols !== false;
   renderToolbar();
-  if (st.stackOpen && st.stackKind === 'settings') { const pane = $('.set-pane'), y = pane ? pane.scrollTop : 0; renderStack(); const p2 = $('.set-pane'); if (p2) p2.scrollTop = y; }
+  if (st.stackOpen && st.stackKind === 'settings' && (setTab === 'toolbar' || !patchSettings(s))) { const pane = $('.set-pane'), y = pane ? pane.scrollTop : 0; renderStack(); const p2 = $('.set-pane'); if (p2) p2.scrollTop = y; }
   tick(); render();
   if (!s.toured && !toured) {        // the first start: say hello and offer the list of what it can do
     toured = true;
@@ -4152,16 +4364,12 @@ window.qazi.onPins((m) => {
 window.qazi.onClip((c) => {
   if (Date.now() < st.muteClipUntil) return;
   const s = c.kind === 'text' && st.smartCopy && c.text ? smart(c.text) : null;
-  if (s) {
-    showHud(s.icon, s.title, s.text, 4200, s.tone);
-    if (s.color) $('#h-icon').style.color = s.color;
-    st.hudAct = s.act; views.hud.classList.add('act');
-    return;
-  }
-  if (c.kind === 'text') showHud('copy', 'Copied', c.preview, 1500);
-  else if (c.kind === 'image') showHud('image', 'Copied', 'image', 1400);
-  else if (c.kind === 'files') showHud('file', 'Copied', 'files', 1400);
-  else showHud('copy', 'Copied', '', 1200);
+  if (s) { showHud(s.icon, s.title, s.text, 4200, s.tone, { ambient: true, act: s.act, color: s.color }); return; }
+  const beside = { ambient: true };
+  if (c.kind === 'text') showHud('copy', 'Copied', c.preview, 1500, '', beside);
+  else if (c.kind === 'image') showHud('image', 'Copied', 'image', 1400, '', beside);
+  else if (c.kind === 'files') showHud('file', 'Copied', 'files', 1400, '', beside);
+  else showHud('copy', 'Copied', '', 1200, '', beside);
 });
 // a browser download finished: one line, click to open it
 window.qazi.onDownload((d) => {

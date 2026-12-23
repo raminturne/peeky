@@ -17,7 +17,7 @@
 
   <!-- idle: just the time (or a running countdown / shutdown timer) -->
   <div class="view on" data-view="idle">
-    <span id="i-face"><i></i><i></i></span><span id="i-time">--:--</span><span id="i-power" title="Scheduled power action — click to manage"></span><span id="i-shelf"></span>
+    <span id="i-face" class="face" data-style="classic"><i></i><i></i></span><span id="i-time">--:--</span><span id="i-power" title="Scheduled power action — click to manage"></span><span id="i-shelf"></span>
   </div>
 
   <!-- hover on idle: a one-line customizable tray -->
@@ -28,7 +28,7 @@
     <span id="t-net" class="tag"></span>
     <span class="sep"></span>
     <button class="ib hidden" id="t-track" data-icon="note" title="Back to now playing"></button>
-    <button class="ib" id="t-play" data-icon="play" title="Play / Pause"></button>
+    <button class="ib hidden" id="t-play" data-icon="play" title="Play / Pause"></button>
     <button class="ib hidden" data-act="speedo" id="t-speedo" data-icon="shield" title="Speedo VPN"></button>
     <button class="ib hidden" data-act="shelf" id="t-shelf" data-icon="tray" draggable="true" title="File shelf — click to see the files, drag this button to take them all"></button>
     <div id="t-bar"></div>
@@ -49,11 +49,19 @@
     <button class="ib small" id="b-more" data-icon="more" title="Main menu (stays until you switch back to the track)"></button>
   </div>
 
+  <!-- the small player (a setting): cover and waves while music plays; hover for the controls -->
+  <div class="view" data-view="mini">
+    <div id="mini-art"></div>
+    <canvas id="mini-bars" width="60" height="40"></canvas>
+    <span id="mini-timer"></span>
+  </div>
+
   <!-- incoming notification (same line, replaces whatever is showing) -->
   <div class="view" data-view="notif">
     <div id="n-icon"></div>
     <span id="n-app" class="dim"></span>
     <span id="n-title" class="strong" dir="auto"></span>
+    <span id="n-more" class="hidden" title="More from the same chat"></span>
     <span id="n-body" class="mqbox" dir="auto"><span class="mq"></span></span>
     <button id="n-otp" class="otp-btn hidden" title="Copy verification code"></button>
   </div>

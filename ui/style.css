@@ -103,16 +103,16 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 
 /* media */
 [data-view="media"] { gap: 7px; padding: 0 5px 0 6px; }
-#art { flex: none; width: 24px; height: 24px; border-radius: 7px; background: linear-gradient(135deg, #ffffff38, #ffffff14) center/cover; display: grid; place-items: center; box-shadow: 0 1px 4px rgba(0, 0, 0, .3); }
-#art svg { width: 13px; height: 13px; }
+#art, #mini-art { flex: none; width: 24px; height: 24px; border-radius: 7px; background: linear-gradient(135deg, #ffffff38, #ffffff14) center/cover; display: grid; place-items: center; box-shadow: 0 1px 4px rgba(0, 0, 0, .3); }
+#art svg, #mini-art svg { width: 13px; height: 13px; }
 .meta { max-width: 150px; min-width: 40px; line-height: 1.2; margin-right: 2px; }
 #m-title { font-weight: 600; font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
 #m-artist { font-size: 10.5px; color: rgba(255, 255, 255, .6); overflow: hidden; text-overflow: ellipsis; }
 #m-artist:empty { display: none; }
-#bars { width: 30px; height: 20px; flex: none; }
-#m-timer { display: none; font-weight: 600; font-size: 12px; color: #ffe2a8; font-variant-numeric: tabular-nums; }
-.timing #bars { display: none; }
-.timing #m-timer { display: block; }
+#bars, #mini-bars { width: 30px; height: 20px; flex: none; }
+#m-timer, #mini-timer { display: none; font-weight: 600; font-size: 12px; color: #ffe2a8; font-variant-numeric: tabular-nums; }
+.timing #bars, .timing #mini-bars { display: none; }
+.timing #m-timer, .timing #mini-timer { display: block; }
 #b-more { margin-left: -4px; }
 #island.sky .ib.small { color: rgba(255, 255, 255, .8); }
 
@@ -176,7 +176,8 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .row .ic { flex: none; width: 22px; height: 22px; border-radius: 50%; background: linear-gradient(135deg, #7c5cff, #22d3ee) center/cover; display: grid; place-items: center; font-weight: 700; font-size: 11px; }
 .row .app { flex: none; max-width: 74px; overflow: hidden; text-overflow: ellipsis; font-size: 11px; }
 .row .mqbox { flex: 1; min-width: 0; font-size: 12.5px; color: rgba(255, 255, 255, .78); }
-.row .mqbox b { color: #fff; font-weight: 600; margin-right: 5px; }
+.row .mqbox b { color: #fff; font-weight: 600; margin-inline-end: 2px; }
+.row .mqbox:not(.mq-on) { text-align: left; }      /* Persian reads from the right but still starts next to its icon */
 .row .tm { flex: none; width: 26px; text-align: center; font-size: 10.5px; }
 .row .x { flex: none; width: 22px; height: 22px; border-radius: 50%; display: none; place-items: center; color: rgba(255, 255, 255, .7); margin-left: 2px; }
 .row .x svg { width: 12px; height: 12px; }
@@ -200,18 +201,53 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 #stack-clear:hover { background: #fff; color: #000; transform: scale(1.05); }
 #stack-clear.hidden { display: none; }
 
-/* ------------------------------------------------ the face: two eyes that blink (instead of the clock) */
-#i-face { display: none; gap: 9px; align-items: center; height: 14px; --lx: 0px; --ly: 0px; }
+/* ------------------------------------------------ the face: two eyes that blink (instead of the clock). The same
+   styles draw the small faces on the theme cards in Settings. --eye is set by whatever the face sits on. */
+.face { display: inline-flex; gap: var(--eg, 9px); align-items: center; height: 14px; --lx: 0px; --ly: 0px; }
+#i-face { display: none; }
 .faceon #i-face { display: inline-flex; }
 .faceon #i-time { display: none; }
-#i-face i { width: 7px; height: 11px; border-radius: 50%; background: #fff; transform: translate(var(--lx), var(--ly)); transition: transform .14s ease-out, height .14s, width .14s, border-radius .14s; }
-#i-face.blink i, #i-face.wink i:last-child { transform: translate(var(--lx), var(--ly)) scaleY(.1); transition-duration: .06s; }
-#i-face.squint i { transform: translate(var(--lx), var(--ly)) scaleY(.45); }
-#i-face.wide i { transform: translate(var(--lx), var(--ly)) scale(1.22); }
-#i-face.look-l i { transform: translate(-3px, 0); }
-#i-face.look-r i { transform: translate(3px, 0); }
-#i-face.sleepy i { height: 3px; width: 9px; border-radius: 2px; }
-#i-face.happy i { height: 6px; width: 10px; background: transparent; border: 2.4px solid #fff; border-bottom: 0; border-radius: 10px 10px 0 0; }
+.face i { position: relative; flex: none; width: var(--ew, 7px); height: var(--eh, 11px); border-radius: var(--er, 50%); background: var(--eye, #fff); transform: translate(var(--lx), var(--ly)); transition: transform .14s ease-out, height .14s, width .14s, border-radius .14s; }
+
+/* eye styles */
+.face[data-style="dots"] { --ew: 7px; --eh: 7px; }
+.face[data-style="lines"] { --ew: 3px; --eh: 13px; --er: 2px; }
+.face[data-style="robot"] { --ew: 11px; --eh: 9px; --er: 3px; }
+.face[data-style="pixel"] { --ew: 12px; --eh: 12px; --er: 0px; }
+.face[data-style="pixel"] i { clip-path: polygon(25% 0, 75% 0, 75% 25%, 100% 25%, 100% 75%, 75% 75%, 75% 100%, 25% 100%, 25% 75%, 0 75%, 0 25%, 25% 25%); }
+.face[data-style="googly"] { --ew: 14px; --eh: 14px; --eg: 4px; }
+.face[data-style="googly"] i { background: #fff; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .4); }
+.face[data-style="googly"] i::after { content: ""; position: absolute; left: 4px; top: 4px; width: 6px; height: 6px; border-radius: 50%; background: #111; transform: translate(calc(var(--lx) * 1.2), calc(var(--ly) * 1.4)); transition: transform .14s ease-out; }
+.face[data-style="cat"] { --ew: 12px; --eh: 11px; }
+.face[data-style="cat"] i { background: #c6ee3a; }
+.face[data-style="cat"] i::after { content: ""; position: absolute; left: 5px; top: 1px; width: 2px; height: 9px; border-radius: 2px; background: #0b0f02; transform: translateX(calc(var(--lx) * 1.2)); transition: transform .14s ease-out; }
+.face[data-style="visor"] { gap: 0; }
+.face[data-style="visor"] i { width: 34px; height: 8px; border-radius: 4px; background: rgba(128, 128, 145, .4); transform: none; overflow: hidden; }
+.face[data-style="visor"] i + i { display: none; }
+.face[data-style="visor"] i::after { content: ""; position: absolute; left: 12px; top: 1px; width: 10px; height: 6px; border-radius: 3px; background: var(--visor, #2ee6ff); transform: translateX(calc(var(--lx) * 4.2)); transition: transform .2s ease-out; }
+
+/* moods */
+.face.blink i, .face.wink i:last-child { transform: translate(var(--lx), var(--ly)) scaleY(.1); transition-duration: .06s; }
+.face.squint i { transform: translate(var(--lx), var(--ly)) scaleY(.45); }
+.face.wide i { transform: translate(var(--lx), var(--ly)) scale(1.22); }
+.face.look-l i { transform: translate(-3px, 0); }
+.face.look-r i { transform: translate(3px, 0); }
+.face.sleepy:not([data-style="visor"]) i { height: 3px; width: 9px; border-radius: 2px; clip-path: none; box-shadow: none; }
+.face.happy:not([data-style="visor"]) i { height: 6px; width: 10px; background: transparent; border: 2.4px solid var(--eye, #fff); border-bottom: 0; border-radius: 10px 10px 0 0; clip-path: none; box-shadow: none; }
+.face.happy:not([data-style="visor"]) i::after, .face.sleepy:not([data-style="visor"]) i::after { display: none; }
+.face[data-style="cat"].happy i { border-color: #c6ee3a; }
+.face[data-style="googly"].sleepy i { background: var(--eye, #fff); }
+.face[data-style="cat"].sleepy i { background: #c6ee3a; }
+/* with pupils it is the pupils that look aside, not the whole eye */
+.face[data-style="googly"].look-l i, .face[data-style="cat"].look-l i, .face[data-style="googly"].look-r i, .face[data-style="cat"].look-r i { transform: none; }
+.face[data-style="googly"].look-l i::after { transform: translate(-3px, 0); }
+.face[data-style="googly"].look-r i::after { transform: translate(3px, 0); }
+.face[data-style="cat"].look-l i::after { transform: translateX(-3px); }
+.face[data-style="cat"].look-r i::after { transform: translateX(3px); }
+.face[data-style="visor"].look-l i::after { transform: translateX(-11px); }
+.face[data-style="visor"].look-r i::after { transform: translateX(11px); }
+.face[data-style="visor"].sleepy i::after { opacity: .35; }
+.face[data-style="visor"].happy i::after { left: 5px; width: 24px; }
 
 /* ------------------------------------------------ typing on the pill */
 [data-view="input"] { padding: 0 6px 0 11px; gap: 6px; }
@@ -273,16 +309,6 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .tag:empty { display: none; }
 .tag.bad { background: rgba(255, 77, 94, .2); color: #ff8b96; }
 .swn { font-size: 11px; margin-right: 2px; }
-.sws { flex: none; display: inline-flex; gap: 5px; padding: 0 2px; }
-.sws button { width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .28); transition: transform .2s var(--spring); }
-.sws button:hover { transform: scale(1.18); }
-.sws button.on { box-shadow: 0 0 0 1.5px #000, 0 0 0 3px #fff; }
-.sw-black { background: #000; }
-.sw-sky { background: linear-gradient(135deg, #3319a8, #6a42dc); }
-.sw-nebula { background: radial-gradient(circle at 30% 35%, #ff3d9a, #6a1fd1 55%, #08030f); }
-.sw-crystal { background: linear-gradient(120deg, #1b3fd0, #4a35e0 55%, #8a3fe0); }
-.sw-ember { background: linear-gradient(115deg, #0b0203 0 30%, #ff2d1a 30% 38%, #0b0203 38% 62%, #ff5a3a 62% 68%, #0b0203 68%); }
-.sw-reactor { background: linear-gradient(115deg, #030504 0 30%, #5bea1e 30% 38%, #030504 38% 62%, #8cff3a 62% 68%, #030504 68%); }
 
 /* ------------------------------------------------ held files, side by side on the pill */
 [data-view="held"] { padding: 0 5px 0 8px; gap: 5px; }
@@ -301,37 +327,29 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 /* ------------------------------------------------ venom: goo around the pill, slanted eyes */
 #goo { position: absolute; top: 0; left: 50%; width: 700px; height: 96px; margin-left: -350px; pointer-events: none; filter: url(#goo-f); opacity: 0; transition: opacity .3s; }
 body.venom #island { box-shadow: none; }
-body.venom #i-face { gap: 6px; }
-body.venom #i-face i { width: 12px; height: 10px; border-radius: 0; clip-path: polygon(0 0, 100% 50%, 82% 100%, 12% 78%); }
-body.venom #i-face i:last-child { clip-path: polygon(100% 0, 0 50%, 18% 100%, 88% 78%); }
-body.venom #i-face.happy i, body.venom #i-face.sleepy i { border: 0; background: #fff; height: 5px; }
-.sw-venom { background: radial-gradient(circle at 32% 30%, #e6eaf2 0 9%, #3a3d47 22%, #000 60%); }
-.sws { gap: 4px; }
-.sws button { width: 17px; height: 17px; }
+/* the slanted venom eyes are the classic pair; a style picked by hand stays as picked */
+body.venom #i-face[data-style="classic"], .mp[data-skin="venom"] .face[data-style="classic"] { gap: 6px; }
+body.venom #i-face[data-style="classic"] i, .mp[data-skin="venom"] .face[data-style="classic"] i { width: 12px; height: 10px; border-radius: 0; clip-path: polygon(0 0, 100% 50%, 82% 100%, 12% 78%); }
+body.venom #i-face[data-style="classic"] i:last-child, .mp[data-skin="venom"] .face[data-style="classic"] i:last-child { clip-path: polygon(100% 0, 0 50%, 18% 100%, 88% 78%); }
+body.venom #i-face[data-style="classic"].happy i, body.venom #i-face[data-style="classic"].sleepy i, .mp[data-skin="venom"] .face[data-style="classic"].happy i { border: 0; background: #fff; height: 5px; }
 
 /* ------------------------------------------------ scenes: cloud (white by day: dark text), aurora, ocean, fire */
 #fx { position: absolute; top: 0; left: 50%; width: 700px; height: 110px; margin-left: -350px; pointer-events: none; }
 body.cloud #island { box-shadow: none; }
 body.daylight #island .view { color: #18222f; text-shadow: none; }
 body.daylight #island .dim, body.daylight #island #m-artist, body.daylight #island #h-text { color: rgba(24, 34, 47, .62); }
-body.daylight #i-face i { background: #18222f; }
+body.daylight #island { --eye: #18222f; }
 body.daylight #island .glyph { color: #18222f; }
 body.daylight #island .ib:hover { background: rgba(0, 0, 0, .1); }
 body.daylight #island .ib.solid { background: #18222f; color: #fff; }
 body.daylight #in-text { color: #18222f; }
 body.daylight .vbar { background: rgba(0, 0, 0, .15); }
 body.daylight .vbar i { background: #18222f; }
-.sw-cloud { background: radial-gradient(circle at 35% 40%, #fff 0 45%, #b9c8e0 70%, #56627a); }
-.sws { gap: 3px; }
-.sws button { width: 16px; height: 16px; }
 
 /* bodies that replace the pill: no outline of their own, and dark icons where the body is light */
 body.scene #island { box-shadow: none; background: transparent; }
 body.daylight #island .ib, body.daylight #island .strong, body.daylight #island #t-time { color: #18222f; }
 body.daylight #island .sep { background: rgba(24, 34, 47, .25); }
-.sw-water { background: radial-gradient(circle at 35% 30%, #d8f4ff 0 10%, #3bb6f6 30%, #0b49b8); }
-.sw-lava { background: linear-gradient(180deg, #190503, #4c1005 35%, #e24a0e 65%, #ffd24a); }
-.sw-ice { background: linear-gradient(160deg, #f4fbff, #9fd3f7 60%, #5aa9e6); }
 /* ------------------------------------------------ Speedo VPN rows */
 .ib.live { color: #4ade80; }
 .row.set.sp { height: 46px; border-radius: 23px; padding: 0 9px 0 9px; gap: 9px; }
@@ -395,7 +413,6 @@ body.daylight #island .sep { background: rgba(24, 34, 47, .25); }
 .row.set.upd .ic.plain { width: 30px; height: 30px; border-radius: 50%; color: #34d399; background-color: rgba(52, 211, 153, .14); }
 .row.set .go.solid { background: #34d399; color: #04130c; font-weight: 600; }
 .row.set .go.solid:hover { background: #fff; color: #000; }
-.sw-aurora { background: linear-gradient(160deg, #040a14 15%, #3cffaa 45%, #28c8ff 62%, #965aff 80%, #040a14); }
 
 /* ------------------------------------------------ beam: the QR card that drops out of the pill, and rows that fill like a glass */
 .beam-card { flex: none; align-self: center; display: flex; align-items: center; gap: 14px; padding: 10px 16px 10px 10px; border-radius: 26px; background: #000; box-shadow: 0 6px 22px rgba(0, 0, 0, .45), inset 0 0 0 1px rgba(255, 255, 255, .09); transform-origin: 50% 0; }
@@ -503,9 +520,6 @@ body.daylight #island .sep { background: rgba(24, 34, 47, .25); }
 .srow .lbl { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
 .srow .lbl b { font-size: 12.5px; font-weight: 500; color: rgba(255, 255, 255, .92); }
 .srow .lbl span { font-size: 10.5px; color: rgba(255, 255, 255, .45); }
-.srow.tall { flex-direction: column; align-items: stretch; gap: 8px; padding: 8px 0 10px; }
-.srow.tall .lbl { flex-direction: row; align-items: baseline; justify-content: space-between; }
-.srow.tall .sws { gap: 9px; padding: 0 2px; } .srow.tall .sws button { width: 24px; height: 24px; }
 .srow .go { flex: none; height: 24px; padding: 0 11px; border-radius: 12px; background: rgba(255, 255, 255, .12); font-size: 11.5px; white-space: nowrap; max-width: 130px; overflow: hidden; text-overflow: ellipsis; }
 .srow .go:hover { background: #fff; color: #000; }
 .srow .stepper { flex: none; display: inline-flex; align-items: center; gap: 2px; } .srow .stepper .num { width: 30px; text-align: center; font-size: 12.5px; font-variant-numeric: tabular-nums; }
@@ -544,7 +558,6 @@ body.skin-neon #edge { display: block; }
 body.skin-neon #plate { inset: 2px; border-radius: calc(var(--h) / 2 - 2px); background: #050507; }
 body.skin-neon #island { box-shadow: 0 4px 18px rgba(0, 0, 0, .4), 0 0 14px rgba(122, 85, 240, .28); }
 #island.tucked #edge { animation-play-state: paused; }
-.sw-neon { background: radial-gradient(circle, #050507 0 52%, transparent 54%), conic-gradient(#7a55f0, #22d3ee, #ff4fd8, #7a55f0); }
 
 /* ------------------------------------------------ 780px canvas + enlarged icon mode (default: large) */
 #goo { width: 780px; height: 106px; margin-left: -390px; }
@@ -555,9 +568,6 @@ body.skin-neon #island { box-shadow: 0 4px 18px rgba(0, 0, 0, .4), 0 0 14px rgba
 body.snow #fx { z-index: 4; }
 body.snow #island { box-shadow: 0 4px 18px rgba(0, 0, 0, .42), inset 0 0 0 1px rgba(210, 232, 255, .14); }
 body.tucked #fx, body.tucked #goo { opacity: 0 !important; }
-.sw-snow { background: radial-gradient(circle at 68% 66%, rgba(255, 255, 255, .92) 0 1.4px, transparent 2px), radial-gradient(circle at 32% 52%, rgba(215, 238, 255, .85) 0 1.2px, transparent 1.8px), linear-gradient(180deg, #f2f8ff 0 24%, #b9dcff 24% 31%, #090d16 34% 100%); }
-.srow.tall .sws { gap: 7px; }
-.srow.tall .sws button { width: 22px; height: 22px; }
 #t-bar { display: inline-flex; align-items: center; gap: 3px; }
 [data-view="tools"] .ib { margin-left: 0; }
 [data-view="tools"] { gap: 5px; padding: 0 7px 0 12px; }
@@ -573,10 +583,10 @@ body.icons-lg .ib svg { width: 18px; height: 18px; }
 body.icons-lg .ib.small { width: 24px; height: 24px; }
 body.icons-lg .ib.small svg { width: 14px; height: 14px; }
 body.icons-lg #t-bar { gap: 3px; }
-body.icons-lg #art { width: 28px; height: 28px; border-radius: 8px; }
+body.icons-lg #art, body.icons-lg #mini-art { width: 28px; height: 28px; border-radius: 8px; }
 body.icons-lg #n-icon { width: 24px; height: 24px; }
 body.icons-lg #i-time, body.icons-lg #t-time { font-size: 14px; }
-body.icons-lg #i-face i { width: 8px; height: 12px; }
+body.icons-lg #i-face { transform: scale(1.12); }
 
 /* ------------------------------------------------ idle power countdown chip */
 #i-power { display: inline-flex; align-items: center; gap: 4px; padding: 0 7px 0 5px; height: 22px; border-radius: 11px; background: rgba(255, 77, 94, .2); color: #ff8a96; font-size: 11.5px; font-weight: 700; font-variant-numeric: tabular-nums; cursor: pointer; }
@@ -614,7 +624,7 @@ body.icons-lg .ib.branch .b-grid svg { width: 8.5px; height: 8.5px; }
 .branch-tile:hover span { color: rgba(0, 0, 0, .75); }
 
 /* ------------------------------------------------ drag-and-drop toolbar customizer inside Settings */
-.set-card { width: 428px; height: 288px; }
+.set-card { width: 440px; height: 344px; }
 .set-tabs { width: 114px; }
 .tb-ed { display: flex; flex-direction: column; gap: 10px; padding: 6px 0 8px; }
 .tb-sec-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 4px; }
@@ -765,4 +775,96 @@ body:not(.icons-lg) #pill-dock { top: 50px; }
 .ve-acts button.main { background: linear-gradient(90deg, var(--c1), var(--c3)); color: #fff; }
 .ve-acts button.main:hover { filter: brightness(1.12); background: linear-gradient(90deg, var(--c1), var(--c3)); color: #fff; }
 
+/* ------------------------------------------------ the small player */
+[data-view="mini"] { gap: 8px; padding: 0 10px 0 6px; }
 
+/* ------------------------------------------------ Persian / Arabic: the line is mirrored */
+[data-view="notif"][dir="rtl"] { padding: 0 7px 0 12px; }
+[data-view="hud"][dir="rtl"] { padding: 0 11px 0 14px; }
+#n-more { flex: none; direction: ltr; min-width: 20px; height: 17px; padding: 0 5px; border-radius: 9px; background: rgba(255, 255, 255, .16); font-size: 10.5px; font-weight: 700; line-height: 17px; text-align: center; }
+#n-more.hidden { display: none; }
+
+/* ------------------------------------------------ two clicks for what cannot be undone */
+#stack-clear.sure, #stack-clear.sure:hover { background: #ff3b5c; color: #fff; }
+.row .x.sure, .row .x.sure:hover { display: grid; background: #ff3b5c; color: #fff; }
+.row.grouphead .go.sure, .tb-acts .go.sure { background: #ff3b5c; color: #fff; }
+.ctx-item.sure, .ctx-item.sure:hover { background: #ff3b5c; color: #fff; }
+.row.cmd.sure, .row.cmd.sure.sel { background: #2a0d13; box-shadow: 0 3px 12px rgba(0, 0, 0, .35), inset 0 0 0 1.5px #ff3b5c; }
+.row.cmd.sure .mqbox { color: #ff9aa8; }
+
+/* buttons that looked like plain words */
+.branch-head .go, .tb-acts .go { flex: none; height: 22px; padding: 0 10px; border-radius: 11px; background: rgba(255, 255, 255, .12); font-size: 11px; white-space: nowrap; }
+.branch-head .go:hover, .tb-acts .go:hover { background: #fff; color: #000; }
+.branch-head { gap: 8px; }
+
+body.daylight #island #n-more { background: rgba(0, 0, 0, .1); }
+.rem-preview bdi { white-space: nowrap; }
+.mon-card.still { animation: none; }
+
+/* ------------------------------------------------ minimal themes: still surfaces, nothing painted. The same rules
+   paint the small pills on the theme cards. */
+body[data-skin="graphite"] #island:not(.tucked), .mp[data-skin="graphite"] { background: #222227; box-shadow: 0 4px 18px rgba(0, 0, 0, .4), inset 0 0 0 1px rgba(255, 255, 255, .15); }
+body[data-skin="paper"] #island:not(.tucked), .mp[data-skin="paper"] { background: #f7f7f4; box-shadow: 0 4px 18px rgba(0, 0, 0, .3), inset 0 0 0 1px rgba(0, 0, 0, .07); }
+body[data-skin="sand"] #island:not(.tucked), .mp[data-skin="sand"] { background: #ecdfc4; box-shadow: 0 4px 18px rgba(0, 0, 0, .3), inset 0 0 0 1px rgba(80, 55, 20, .12); }
+body[data-skin="smoke"] #island:not(.tucked), .mp[data-skin="smoke"] { background: rgba(8, 10, 16, .56); box-shadow: 0 4px 18px rgba(0, 0, 0, .22), inset 0 1px 0 rgba(255, 255, 255, .28), inset 0 0 0 1px rgba(255, 255, 255, .12); }
+body[data-skin="hairline"] #island:not(.tucked), .mp[data-skin="hairline"] { box-shadow: 0 4px 18px rgba(0, 0, 0, .4), inset 0 0 0 1.5px rgba(255, 255, 255, .82); }
+body[data-skin="midnight"] #island:not(.tucked), .mp[data-skin="midnight"] { background: linear-gradient(165deg, #263d72, #080d1c 75%); box-shadow: 0 4px 18px rgba(0, 0, 0, .4), inset 0 0 0 1px rgba(150, 180, 255, .16); }
+body[data-skin] #island.dropping:not(.tucked) { box-shadow: 0 4px 18px rgba(0, 0, 0, .4), inset 0 0 0 1.5px rgba(160, 130, 255, .9); }      /* a file over the pill: keep the surface, add the violet edge */
+body[data-skin="graphite"] #flash { background: #222227; }
+body[data-skin="midnight"] #flash { background: #0d1630; }
+
+/* the two light ones: everything on the pill turns to ink (the menus below stay dark) */
+body[data-skin="paper"] { --ink: 24, 24, 27; --paper: #f7f7f4; }
+body[data-skin="sand"] { --ink: 58, 44, 28; --paper: #ecdfc4; }
+.mp[data-skin="paper"] { --eye: #18181b; --visor: #0e7490; color: #18181b; }
+.mp[data-skin="sand"] { --eye: #3a2c1c; --visor: #0e7490; color: #3a2c1c; }
+body.light #island { color: rgb(var(--ink)); --eye: rgb(var(--ink)); --dim: rgba(var(--ink), .6); --visor: #0e7490; }
+body.light #island .view, body.light #island .strong, body.light #island #t-time, body.light #island .ib, body.light #island .glyph, body.light #island #in-text { color: rgb(var(--ink)); text-shadow: none; }
+body.light #island .dim, body.light #island #m-artist, body.light #island #h-text, body.light #island #n-body { color: rgba(var(--ink), .68); }
+body.light #island .ib.small { color: rgba(var(--ink), .6); }
+body.light #island .ib:hover { background: rgba(var(--ink), .1); color: rgb(var(--ink)); }
+body.light #island .ib.solid, body.light #island .ib.solid:hover, body.light #island .ib.active, body.light #island .badge.quiet { background: rgb(var(--ink)); color: var(--paper); }
+body.light #island .ib.branch { background: rgba(var(--ink), .07); box-shadow: inset 0 0 0 1px rgba(var(--ink), .14); }
+body.light #island .ib.branch.active { background: rgb(var(--ink)); color: var(--paper); }
+body.light #island .ib.live { color: #15803d; }
+body.light #island .ib.pwr-live { color: #be123c; }
+body.light #island .badge.dot { box-shadow: 0 0 0 2px var(--paper); }
+body.light #island .sep { background: rgba(var(--ink), .2); }
+body.light #island .tag { background: rgba(22, 163, 74, .15); color: #166534; }
+body.light #island .tag.bad { background: rgba(225, 29, 72, .12); color: #be123c; }
+body.light #island #i-time.count, body.light #island .glyph.amber, body.light #island #m-timer, body.light #island #mini-timer { color: #975700; }
+body.light #island .glyph.green { color: #15803d; }
+body.light #island .glyph.blue { color: #1d4ed8; }
+body.light #island .glyph.faded { color: rgba(var(--ink), .45); }
+body.light #island .glyph.red { color: #be123c; }
+body.light #island #i-power:not(.urgent) { color: #be123c; }
+body.light #island #art, body.light #island #mini-art { background-image: linear-gradient(135deg, rgba(var(--ink), .16), rgba(var(--ink), .07)); }
+body.light #island #seek::before { background: rgba(var(--ink), .14); }
+body.light #island #seek-fill, body.light #island #seek-knob, body.light #island .vbar i { background: rgb(var(--ink)); }
+body.light #island .vbar { background: rgba(var(--ink), .14); }
+body.light #island #in-text::placeholder { color: rgba(var(--ink), .4); }
+body.light #island .otp-btn { background: rgba(4, 120, 87, .13); color: #046c4e; box-shadow: inset 0 0 0 1px rgba(4, 120, 87, .35); }
+body.light #island .otp-btn:hover { background: #046c4e; color: #fff; }
+body.light #island .hf:hover { background: rgba(var(--ink), .08); }
+body.light #island .hf .ic { color: rgba(var(--ink), .85); }
+body.light #island .hf .rm { background: rgb(var(--ink)); color: var(--paper); }
+body.light #island #n-more { background: rgba(var(--ink), .1); }
+body.light #island #flash { background: var(--paper); color: rgb(var(--ink)); }
+
+/* ------------------------------------------------ Settings, Look: themes and eyes as small pills */
+.lk-seg { display: flex; margin: 3px 0 1px; }
+.lk-seg button { flex: 1; height: 24px; font-size: 12px; }
+.lk-h { margin: 9px 2px 5px; font-size: 11px; color: rgba(255, 255, 255, .45); }
+.lk-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+.lk-grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.lk-card { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; padding: 6px 0 4px; border-radius: 14px; background: #262b37; color: rgba(255, 255, 255, .66); font-size: 10.5px; line-height: 1.3; white-space: nowrap; transition: background .15s, color .15s, transform .2s var(--spring); }
+.lk-card:hover { background: #313849; color: #fff; }
+.lk-card:active { transform: scale(.94); }
+.lk-card.on { color: #fff; box-shadow: inset 0 0 0 1.5px #fff; }
+.mp { position: relative; flex: none; display: flex; align-items: center; justify-content: center; width: 64px; height: 27px; border-radius: 14px; overflow: hidden; background: #000; color: #fff; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1); }
+.mp canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.mp .face, .mp .mp-time { position: relative; z-index: 1; transform: scale(.9); }
+.mp-time { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.mp[data-skin="neon"] { background: conic-gradient(#7a55f0, #22d3ee, #ff4fd8, #7a55f0); box-shadow: none; }
+.mp[data-skin="neon"]::after { content: ""; position: absolute; inset: 2px; border-radius: 12px; background: #050507; }
+.mp[data-skin="snow"]::after { content: ""; position: absolute; left: 9px; right: 9px; top: 0; height: 4px; border-radius: 0 0 8px 8px; background: linear-gradient(180deg, #fff, #a9d0f6); }

@@ -14,16 +14,18 @@ use windows::Win32::System::Registry::*;
 use crate::sys;
 
 static SETTINGS: Mutex<Option<Map<String, Value>>> = Mutex::new(None);
-const THEMES: [&str; 13] = ["black", "nebula", "crystal", "ember", "reactor", "venom", "aurora", "neon", "snow", "cloud", "water", "lava", "ice"];
-const BOOLS: [&str; 16] = ["autoUpdate", "musicReact", "netAlerts", "sensorDot", "smartCopy", "otpDetect", "autoHide", "hideVideo", "copyPreview", "clipHistory", "deviceAlerts", "downloadAlerts", "shelf", "visuals", "noteHotkey", "vaultSymbols"];
+const THEMES: [&str; 19] = ["black", "graphite", "paper", "sand", "smoke", "hairline", "midnight", "nebula", "crystal", "ember", "reactor", "venom", "aurora", "neon", "snow", "cloud", "water", "lava", "ice"];
+const EYES: [&str; 8] = ["classic", "dots", "lines", "robot", "pixel", "googly", "cat", "visor"];
+const BOOLS: [&str; 17] = ["smallPlayer", "autoUpdate", "musicReact", "netAlerts", "sensorDot", "smartCopy", "otpDetect", "autoHide", "hideVideo", "copyPreview", "clipHistory", "deviceAlerts", "downloadAlerts", "shelf", "visuals", "noteHotkey", "vaultSymbols"];
 const CALENDARS: [&str; 5] = ["gregorian", "shamsi", "shamsi-fa", "qamari", "both"];
 
 fn defaults() -> Map<String, Value> {
     json!({
-        "autoHide": true, "dndHint": false, "toured": false, "calendar": "gregorian", "hideVideo": true,
+        "autoHide": true, "dndHint": false, "toured": false, "calendar": "gregorian", "hideVideo": true, "smallPlayer": false,
         "copyPreview": true, "clipHistory": true, "deviceAlerts": true, "downloadAlerts": true, "shelf": true, "visuals": true,
         "notifSeconds": 4,          // how long a notification stays on the pill
         "face": "eyes",             // what the resting pill shows: "eyes" or "clock"
+        "eyes": "classic",          // the shape of the eyes, see EYES
         "noteHotkey": true,         // Ctrl+Alt+N/T/Space/P/Q global shortcuts
         "vaultLength": 18, "vaultSymbols": true, "lastUser": "", "beamDir": "",
         "skin": "black",            // the resting pill: plain black or one of the animated skins
@@ -129,6 +131,11 @@ pub fn apply(key: &str, value: &Value) {
         }
         "face" => {
             if let Some(v) = value.as_str().filter(|v| ["eyes", "clock"].contains(v)) {
+                put(key, v.into());
+            }
+        }
+        "eyes" => {
+            if let Some(v) = value.as_str().filter(|v| EYES.contains(v)) {
                 put(key, v.into());
             }
         }
