@@ -28,7 +28,8 @@ catches your notifications & 2FA codes, remembers what you copied, holds your fi
 ## What it does
 
 - **Now playing.** Title, artist, cover, controls and a scrubber for whatever is playing on the system. Films and fullscreen games are left alone.
-- **Themes that move.** Liquid skins that drift at rest and flood with colour on the beat (or stay calm, if you switch that off). In **Venom** the pill turns to black goo; in **Snow** a frosted snow ridge sits along the top edge with gentle falling snow that disappears when hidden.
+- **Themes that move, or stay still.** Liquid skins that drift at rest and flood with colour on the beat (or stay calm, if you switch that off). In **Venom** the pill turns to black goo; in **Snow** a frosted snow ridge sits along the top edge with gentle falling snow that disappears when hidden. Prefer quiet? Graphite, Paper, Sand, Smoke, Hairline and Midnight are minimal ones, two of them light.
+- **Eyes you pick.** The resting pill looks at you with classic, dot, line, robot, pixel, googly, cat or visor eyes, or just shows the time. Themes and eyes are chosen from small live previews in Settings.
 - **Notifications & one-click OTP / 2FA.** Incoming verification codes are detected automatically and get a one-click copy chip right on the pill. While you are using the pill, alerts wait beside it instead of taking it over.
 - **Pin Screenshot (`Ctrl+Alt+P`).** Drag a box around any region of your screen to float it always-on-top like Snipaste — scroll to zoom, `Ctrl+scroll` for opacity, right-click for copy / OCR / QR / save.
 - **Offline QR Scanner (`Ctrl+Alt+Q`).** Drag a box around any QR code on screen to decode links, text, or Wi-Fi credentials completely offline.
@@ -102,7 +103,8 @@ Every push is built for **Windows**, **macOS (Universal)**, and **Linux** by [Gi
 - **تایمر خاموش کردن سیستم:** زمان‌بندی خاموشی، ری‌استارت یا اسلیپ با شمارش معکوس زنده روی جزیره و هشدار لغو در ۶۰ ثانیه پایانی.
 - **یادآور دقیق با تقویم شمسی، قمری و میلادی:** تنظیم یادآور با انتخاب تاریخ و ساعت دقیق شمسی، قمری یا میلادی.
 - **شخصی‌سازی مستقیم نوار ابزار و کلیک راست همه‌جا:** آیکون‌های پنل بالا را مستقیم با درگ‌دراپ جابه‌جا کن، در شاخه (پوشه) بگذار یا مخفی کن؛ به همراه منوی کلیک راست کامل روی همه بخش‌ها.
-- **تم‌های متحرک و تم برف (Snow):** تم‌های مایع واکنش‌گر به موزیک، ونوم و تم جدید **برف** با لایه برف روی لبهٔ بالا و ریزش برف از بالا به پایین (که هنگام مخفی شدن جزیره کاملاً ناپدید می‌شود).
+- **تم‌های متحرک و تم برف (Snow):** تم‌های مایع واکنش‌گر به موزیک، ونوم و تم **برف** با لایه برف روی لبهٔ بالا و ریزش برف از بالا به پایین (که هنگام مخفی شدن جزیره کاملاً ناپدید می‌شود).
+- **تم‌های مینیمال و مدل چشم:** شش تم ساده (Graphite، Paper، Sand، Smoke، Hairline، Midnight) که دوتایشان روشن‌اند، و چشم‌های کلاسیک، نقطه‌ای، خطی، رباتی، پیکسلی، عروسکی، گربه‌ای و ویزور (یا ساعت). همه را از پیش‌نمایش‌های کوچک در تنظیمات انتخاب کن.
 - **مدیریت رمزها:** ساخت رمز، ویرایش کامل هر سه فیلد (سایت، نام کاربری، رمز) و ذخیره‌سازی رمزنگاری‌شده با پاک‌سازی خودکار کلیپ‌بورد بعد از ۳۰ ثانیه.
 - **پخش موزیک، انتقال با گوشی (بدون نصب اپ)، نمای سیستم، خواندن متن از صفحه (OCR انگلیسی و فارسی)، تاریخچه کلیپ‌بورد، قفسه فایل و تایمر.**
 
