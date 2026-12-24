@@ -504,7 +504,7 @@ fn main() {
     hit::HOTKEY_WANTED.store(settings::flag("noteHotkey") && debug.is_none(), SeqCst);
     hit::FOLLOW_CURSOR_MON.store(settings::get("monitor").as_str() == Some("cursor"), SeqCst);
     if let Some(e) = settings::get("dockEdge").as_str() { hit::set_dock_edge_str(e); }
-    if let Some(p) = settings::get("dockPos").as_f64() { hit::DOCK_POS_BP.store((p.clamp(0.0, 1.0) * 1000.0).round() as i32, SeqCst); }
+    if let Some(p) = settings::get("dockPos").as_f64() { hit::DOCK_POS_BP.store((p.clamp(0.0, 1.0) * 10000.0).round() as i32, SeqCst); }
 
     let mut builder = tauri::Builder::default();
     if debug.is_none() {

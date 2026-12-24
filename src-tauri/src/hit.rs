@@ -25,8 +25,13 @@ pub static DRAGGING: AtomicBool = AtomicBool::new(false); // a shelf file is on 
 pub static STACK_OPEN: AtomicBool = AtomicBool::new(false); // a panel or context menu is open (for Esc dismissal)
 pub static FOLLOW_CURSOR_MON: AtomicBool = AtomicBool::new(false); // follow cursor monitor instead of primary
 pub static DOCK_EDGE: AtomicI32 = AtomicI32::new(0); // 0=top, 1=bottom, 2=left, 3=right
-pub static DOCK_POS_BP: AtomicI32 = AtomicI32::new(500); // 0..=1000 along active edge
+pub static DOCK_POS_BP: AtomicI32 = AtomicI32::new(5000); // 0..=10000 (0.01% precision along active edge)
 pub static DOCK_DRAGGING: AtomicBool = AtomicBool::new(false); // dragging the dock grip handle
+static DRAG_OFF_X: AtomicI32 = AtomicI32::new(0);
+static DRAG_OFF_Y: AtomicI32 = AtomicI32::new(0);
+static DRAG_LAST_X: AtomicI32 = AtomicI32::new(i32::MIN);
+static DRAG_LAST_Y: AtomicI32 = AtomicI32::new(i32::MIN);
+static ESC_CHAIN_UNTIL: AtomicU64 = AtomicU64::new(0); // allows rapid Esc -> Esc -> Esc chaining without hijacking other apps
 static HEARTBEAT: AtomicU64 = AtomicU64::new(0);
 
 pub fn set_dock_edge_str(s: &str) {
@@ -37,13 +42,24 @@ pub fn dock_edge_str(e: i32) -> &'static str {
     match e { 1 => "bottom", 2 => "left", 3 => "right", _ => "top" }
 }
 pub fn dock_drag_start() {
+    unsafe {
+        let h = sys::hwnd();
+        let mut pt = POINT::default();
+        if GetCursorPos(&mut pt).is_ok() && !h.0.is_null() {
+            let r = sys::rect_of(h);
+            DRAG_OFF_X.store(pt.x - r.left, SeqCst);
+            DRAG_OFF_Y.store(pt.y - r.top, SeqCst);
+            DRAG_LAST_X.store(r.left, SeqCst);
+            DRAG_LAST_Y.store(r.top, SeqCst);
+        }
+    }
     DOCK_DRAGGING.store(true, SeqCst);
     INTERACTIVE.store(true, SeqCst);
     HEARTBEAT.store(sys::now_ms(), SeqCst);
 }
 pub fn dock_reset() {
     DOCK_EDGE.store(0, SeqCst);
-    DOCK_POS_BP.store(500, SeqCst);
+    DOCK_POS_BP.store(5000, SeqCst);
     crate::settings::put("dockEdge", "top".into());
     crate::settings::put("dockPos", (0.5f64).into());
     crate::settings::broadcast();
@@ -129,7 +145,7 @@ unsafe fn place(h: HWND) {
     }
     let mw = (mr - ml).max(w);
     let mh = (mb - mt).max(hgt);
-    let frac = (DOCK_POS_BP.load(SeqCst).clamp(0, 1000) as f64) / 1000.0;
+    let frac = (DOCK_POS_BP.load(SeqCst).clamp(0, 10000) as f64) / 10000.0;
     let edge = DOCK_EDGE.load(SeqCst);
     let (x, y) = match edge {
         1 => (
@@ -209,7 +225,7 @@ pub fn start() {
         place(h);
         let mut calm = false; // the cursor is nowhere near the island and nothing holds the mouse: look less often
         loop {
-            std::thread::sleep(Duration::from_millis(if calm { 32 } else { 8 }));
+            std::thread::sleep(Duration::from_millis(if DOCK_DRAGGING.load(SeqCst) { 4 } else if calm { 32 } else { 8 }));
             tick += if calm { 4 } else { 1 };
             if !IsWindow(Some(h)).as_bool() {
                 break;
@@ -234,15 +250,18 @@ pub fn start() {
             if GetCursorPos(&mut pt).is_err() {
                 continue;
             }
-            // Live drag-to-snap along any of the 4 monitor edges when user holds the dock grip handle.
+            // Silky-smooth 1px-accurate live dragging preserving exact grip offset; snaps to nearest edge on release.
             if DOCK_DRAGGING.load(SeqCst) {
                 let d_held = GetAsyncKeyState(vk.0 as i32) < 0;
                 let mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
                 let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
                 if GetMonitorInfoW(mon, &mut mi).as_bool() {
                     let rc = mi.rcMonitor;
-                    let mw = (rc.right - rc.left).max(1) as f64;
-                    let mh = (rc.bottom - rc.top).max(1) as f64;
+                    let r = sys::rect_of(h);
+                    let w = (r.right - r.left).max(1);
+                    let hgt = (r.bottom - r.top).max(1);
+                    let raw_x = (pt.x - DRAG_OFF_X.load(SeqCst)).clamp(rc.left, (rc.right - w).max(rc.left));
+                    let raw_y = (pt.y - DRAG_OFF_Y.load(SeqCst)).clamp(rc.top, (rc.bottom - hgt).max(rc.top));
                     let dt = (pt.y - rc.top).max(0) as f64;
                     let db = (rc.bottom - pt.y).max(0) as f64;
                     let dl = (pt.x - rc.left).max(0) as f64;
@@ -257,21 +276,32 @@ pub fn start() {
                     } else {
                         0 // top
                     };
-                    let frac = match edge {
-                        2 | 3 => ((pt.y - rc.top) as f64 / mh).clamp(0.0, 1.0),
-                        _ => ((pt.x - rc.left) as f64 / mw).clamp(0.0, 1.0),
+                    let offset_y = OFFSET_Y.load(SeqCst) as i32;
+                    let (nx_pos, ny_pos) = match edge {
+                        0 => (raw_x, rc.top + offset_y),
+                        1 => (raw_x, rc.bottom - hgt),
+                        2 => (rc.left, raw_y),
+                        _ => (rc.right - w, raw_y),
                     };
-                    let bp = (frac * 1000.0).round() as i32;
+                    if nx_pos != DRAG_LAST_X.load(SeqCst) || ny_pos != DRAG_LAST_Y.load(SeqCst) {
+                        DRAG_LAST_X.store(nx_pos, SeqCst);
+                        DRAG_LAST_Y.store(ny_pos, SeqCst);
+                        let _ = SetWindowPos(h, Some(HWND_TOPMOST), nx_pos, ny_pos, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+                    }
                     let prev_e = DOCK_EDGE.swap(edge, SeqCst);
-                    let prev_bp = DOCK_POS_BP.swap(bp, SeqCst);
-                    if edge != prev_e || (bp - prev_bp).abs() >= 2 {
-                        place(h);
-                        if edge != prev_e {
-                            sys::emit("dock-edge", json!({ "edge": dock_edge_str(edge), "pos": frac }));
-                        }
+                    let mw = (rc.right - rc.left).max(1) as f64;
+                    let mh = (rc.bottom - rc.top).max(1) as f64;
+                    let frac = match edge {
+                        2 | 3 => (((ny_pos + hgt / 2) - rc.top) as f64 / mh).clamp(0.0, 1.0),
+                        _ => (((nx_pos + w / 2) - rc.left) as f64 / mw).clamp(0.0, 1.0),
+                    };
+                    DOCK_POS_BP.store((frac * 10000.0).round() as i32, SeqCst);
+                    if edge != prev_e {
+                        sys::emit("dock-edge", json!({ "edge": dock_edge_str(edge), "pos": frac }));
                     }
                     if !d_held {
                         DOCK_DRAGGING.store(false, SeqCst);
+                        place(h);
                         crate::settings::put("dockEdge", dock_edge_str(edge).into());
                         crate::settings::put("dockPos", frac.into());
                         crate::settings::broadcast();
@@ -349,10 +379,14 @@ pub fn start() {
             }
             rdown = rd;
 
-            // Escape dismissal for sticky panels and context menus while WS_EX_NOACTIVATE keeps focus in the active app.
+            // Progressive Escape dismissal: Context Menu -> Panel -> Dock (tools) -> Tuck eyes away.
+            // Only fires while actively interacting with Peeky OR within a 3s Esc-chain window after the previous press.
             let esc = GetAsyncKeyState(VK_ESCAPE.0 as i32) < 0;
-            if esc && !esc_down && STACK_OPEN.load(SeqCst) && !TYPING.load(SeqCst) {
-                if INTERACTIVE.load(SeqCst) || sys::root_of(GetForegroundWindow()) == h {
+            if esc && !esc_down && !TYPING.load(SeqCst) {
+                let chaining = now < ESC_CHAIN_UNTIL.load(SeqCst);
+                let active = STACK_OPEN.load(SeqCst) || INTERACTIVE.load(SeqCst) || sys::root_of(GetForegroundWindow()) == h;
+                if active || chaining {
+                    ESC_CHAIN_UNTIL.store(now + 3000, SeqCst);
                     sys::emit("hotkey", "escape");
                 }
             }

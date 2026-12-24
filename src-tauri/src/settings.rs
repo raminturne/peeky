@@ -163,7 +163,7 @@ pub fn apply(key: &str, value: &Value) {
             if let Some(n) = value.as_f64() {
                 let c = n.clamp(0.0, 1.0);
                 put(key, c.into());
-                crate::hit::DOCK_POS_BP.store((c * 1000.0).round() as i32, std::sync::atomic::Ordering::SeqCst);
+                crate::hit::DOCK_POS_BP.store((c * 10000.0).round() as i32, std::sync::atomic::Ordering::SeqCst);
             }
         }
         "toolbar" => {

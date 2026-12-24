@@ -205,9 +205,10 @@ const dragging = () => st.shelfOn && Date.now() - st.dragAt < 350;
 let stopAuraNow = null;
 function updateTuck() {
   const now = Date.now();
-  const want = !st.force && (st.full || (st.autoHide && st.covered));
+  const want = !st.force && (st.forceTuck || st.full || (st.autoHide && st.covered));
   // dwelling on the very top edge of the screen peeks the island back out and immediately locks hover open
   if (want && st.tucked && st.peekSince && now - st.peekSince > 25) {
+    st.forceTuck = false;
     st.revealUntil = now + 2200;
     st.peekSince = 0;
     st.peeked = now;
@@ -4414,7 +4415,21 @@ function copyLatestOtp() {
 window.qazi.onHotkey((what) => {
   if (what === 'escape') {
     if (st.ctxOpen) { closeCtx(); return; }
-    if (st.stackOpen && !st.remOpen) { setStack(false); st.manual = null; render(); }
+    if (st.stackOpen && !st.remOpen) { setStack(false); st.holdUntil = 0; render(); return; }
+    if (cur === 'tools' || st.manual || st.hover) {
+      st.manual = null; st.holdUntil = 0; st.revealUntil = 0;
+      st.hover = false; st.leftAt = Date.now() - 2000;
+      island.classList.remove('hover');
+      syncMouse(); render();
+      return;
+    }
+    if (!st.tucked) {
+      st.forceTuck = true;
+      st.manual = null; st.holdUntil = 0; st.revealUntil = 0; st.stickUntil = 0;
+      st.hover = false; st.leftAt = Date.now() - 2000;
+      island.classList.remove('hover');
+      syncMouse(); render();
+    }
     return;
   }
   if (what === 'otp') { copyLatestOtp(); return; }
@@ -4428,6 +4443,7 @@ window.qazi.onHotkey((what) => {
     } else {
       const now = Date.now();
       st.holdUntil = now + 5000; st.revealUntil = now + 5000;
+      st.forceTuck = false;
       st.manual = 'tools'; st.enteredAt = 0; st.tucked = false;
       island.classList.remove('tucked'); document.body.classList.remove('tucked'); glow.classList.remove('off');
       syncMouse(); render();
