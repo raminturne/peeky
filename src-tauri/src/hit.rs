@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -21,6 +22,8 @@ pub const WIN_H: f64 = 470.0;
 pub static INTERACTIVE: AtomicBool = AtomicBool::new(false);
 pub static TYPING: AtomicBool = AtomicBool::new(false); // a text field is open: the window may take the keyboard
 pub static DRAGGING: AtomicBool = AtomicBool::new(false); // a shelf file is on its way out
+pub static STACK_OPEN: AtomicBool = AtomicBool::new(false); // a panel or context menu is open (for Esc dismissal)
+pub static FOLLOW_CURSOR_MON: AtomicBool = AtomicBool::new(false); // follow cursor monitor instead of primary
 static HEARTBEAT: AtomicU64 = AtomicU64::new(0);
 static PREV_FG: AtomicIsize = AtomicIsize::new(0);
 pub static OFFSET_Y: AtomicIsize = AtomicIsize::new(0); // debug runs sit lower, next to an installed copy
@@ -38,6 +41,10 @@ pub fn set_hitbox(l: i32, t: i32, r: i32, b: i32, vw: i32, vh: i32) {
     BOX_B.store(b, SeqCst);
     if vw > 0 { VIEW_W.store(vw, SeqCst); }
     if vh > 0 { VIEW_H.store(vh, SeqCst); }
+}
+
+pub fn set_stack_open(open: bool) {
+    STACK_OPEN.store(open, SeqCst);
 }
 
 pub fn set_interactive(on: bool) {
@@ -74,12 +81,24 @@ unsafe fn apply_style(h: HWND) {
     }
 }
 
-/// Top centre of the primary screen, at the size the current scale asks for.
+/// Top centre of the primary screen (or the monitor holding the cursor when `FOLLOW_CURSOR_MON` is enabled).
 unsafe fn place(h: HWND) {
     let scale = GetDpiForWindow(h).max(96) as f64 / 96.0;
     let (w, hgt) = ((WIN_W * scale).round() as i32, (WIN_H * scale).round() as i32);
-    let x = (GetSystemMetrics(SM_CXSCREEN) - w) / 2;
-    let y = OFFSET_Y.load(SeqCst) as i32;
+    let offset_y = OFFSET_Y.load(SeqCst) as i32;
+    let (mut x, mut y) = ((GetSystemMetrics(SM_CXSCREEN) - w) / 2, offset_y);
+    if FOLLOW_CURSOR_MON.load(SeqCst) {
+        let mut pt = POINT::default();
+        if GetCursorPos(&mut pt).is_ok() {
+            let mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+            let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+            if GetMonitorInfoW(mon, &mut mi).as_bool() {
+                let rc = mi.rcMonitor;
+                x = rc.left + ((rc.right - rc.left) - w) / 2;
+                y = rc.top + offset_y;
+            }
+        }
+    }
     let r = sys::rect_of(h);
     if r.left != x || r.top != y || r.right - r.left != w || r.bottom - r.top != hgt {
         let _ = SetWindowPos(h, None, x, y, w, hgt, SWP_NOZORDER | SWP_NOACTIVATE);
@@ -136,7 +155,7 @@ pub fn start() {
         let vk = if swapped { VK_RBUTTON } else { VK_LBUTTON };
         let vk_r = if swapped { VK_LBUTTON } else { VK_RBUTTON };
         let (mut last, mut last_emit, mut was_near) = ((i32::MIN, i32::MIN), Instant::now(), false);
-        let (mut down, mut rdown, mut ours, mut tick, mut said_at, mut last_top_fix) = (false, false, false, 0u64, 0u64, 0u64);
+        let (mut down, mut rdown, mut esc_down, mut ours, mut tick, mut said_at, mut last_top_fix) = (false, false, false, false, 0u64, 0u64, 0u64);
         place(h);
         let mut calm = false; // the cursor is nowhere near the island and nothing holds the mouse: look less often
         loop {
@@ -156,7 +175,7 @@ pub fn start() {
                 if tick % 200 < if calm { 4 } else { 1 } {
                     let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                 }
-                if tick % 240 < if calm { 4 } else { 1 } {
+                if tick % 240 < if calm { 4 } else { 1 } && (!FOLLOW_CURSOR_MON.load(SeqCst) || (!INTERACTIVE.load(SeqCst) && !TYPING.load(SeqCst))) {
                     place(h);
                 }
             }
@@ -229,23 +248,33 @@ pub fn start() {
                 }
             }
             rdown = rd;
+
+            // Escape dismissal for sticky panels and context menus while WS_EX_NOACTIVATE keeps focus in the active app.
+            let esc = GetAsyncKeyState(VK_ESCAPE.0 as i32) < 0;
+            if esc && !esc_down && STACK_OPEN.load(SeqCst) && !TYPING.load(SeqCst) {
+                if INTERACTIVE.load(SeqCst) || sys::root_of(GetForegroundWindow()) == h {
+                    sys::emit("hotkey", "escape");
+                }
+            }
+            esc_down = esc;
         }
     });
 }
 
-/// Global shortcuts: Ctrl+Alt+N (note), Ctrl+Alt+T (OCR), Ctrl+Alt+Space (command bar), Ctrl+Alt+P (pin), Ctrl+Alt+Q (QR), Ctrl+Alt+Down (toggle pill).
+/// Global shortcuts: Ctrl+Alt+N (note), Ctrl+Alt+T (OCR), Ctrl+Alt+Space (command bar), Ctrl+Alt+P (pin), Ctrl+Alt+Q (QR), Ctrl+Alt+Down (toggle pill), Ctrl+Alt+O (copy latest OTP).
 pub static HOTKEY_WANTED: AtomicBool = AtomicBool::new(true);
 pub fn start_hotkey() {
     std::thread::spawn(|| unsafe {
-        const KEYS: [(i32, u32, &str); 6] = [
+        const KEYS: [(i32, u32, &str); 7] = [
             (1, 'N' as u32, "Ctrl+Alt+N (quick note)"),
             (2, 'T' as u32, "Ctrl+Alt+T (text grab)"),
             (3, VK_SPACE.0 as u32, "Ctrl+Alt+Space (command bar)"),
             (4, 'P' as u32, "Ctrl+Alt+P (pin screenshot)"),
             (5, 'Q' as u32, "Ctrl+Alt+Q (QR scan)"),
             (6, VK_DOWN.0 as u32, "Ctrl+Alt+Down (toggle pill)"),
+            (7, 'O' as u32, "Ctrl+Alt+O (copy latest OTP)"),
         ];
-        let mut have = [false; 6];
+        let mut have = [false; 7];
         let mut tried = false;
         loop {
             let want = HOTKEY_WANTED.load(SeqCst);
@@ -277,6 +306,7 @@ pub fn start_hotkey() {
                         4 => crate::pin::start(),
                         5 => crate::qr::start(),
                         6 => sys::emit("hotkey", "toggle"),
+                        7 => sys::emit("hotkey", "otp"),
                         _ => {}
                     }
                 }

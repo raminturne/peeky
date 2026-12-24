@@ -739,8 +739,11 @@ body:not(.icons-lg) #pill-dock { top: 50px; }
 .dock-slot.bar-slot.over { background: #34d399; color: #04130c; box-shadow: none; }
 
 /* ------------------------------------------------ custom right-click context menu */
-#ctx-menu, #ctx-sub { position: fixed; z-index: 960; min-width: 182px; max-width: 244px; max-height: 360px; overflow-y: auto; scrollbar-width: none; padding: 5px; border-radius: 16px; background: rgba(10, 10, 14, .96); box-shadow: 0 10px 30px rgba(0, 0, 0, .65), inset 0 0 0 1px rgba(255, 255, 255, .12); display: none; flex-direction: column; gap: 2px; animation: ctxpop .14s cubic-bezier(.2, .9, .3, 1) both; transform-origin: top left; }
-#ctx-menu::-webkit-scrollbar, #ctx-sub::-webkit-scrollbar { display: none; }
+#ctx-menu, #ctx-sub { position: fixed; z-index: 960; min-width: 182px; max-width: 244px; max-height: 340px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .28) transparent; padding: 5px; border-radius: 16px; background: rgba(10, 10, 14, .96); box-shadow: 0 10px 30px rgba(0, 0, 0, .65), inset 0 0 0 1px rgba(255, 255, 255, .12); display: none; flex-direction: column; gap: 2px; animation: ctxpop .14s cubic-bezier(.2, .9, .3, 1) both; transform-origin: top left; }
+#ctx-menu::-webkit-scrollbar, #ctx-sub::-webkit-scrollbar { width: 5px; }
+#ctx-menu::-webkit-scrollbar-track, #ctx-sub::-webkit-scrollbar-track { background: transparent; margin: 8px 0; }
+#ctx-menu::-webkit-scrollbar-thumb, #ctx-sub::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .28); border-radius: 99px; }
+#ctx-menu::-webkit-scrollbar-thumb:hover, #ctx-sub::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, .45); }
 #ctx-menu.on, #ctx-sub.on { display: flex; }
 @keyframes ctxpop { from { opacity: 0; transform: scale(.93); } }
 .ctx-hdr { padding: 4px 9px 3px; font-size: 10px; font-weight: 700; letter-spacing: .3px; color: rgba(255, 255, 255, .42); text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -808,6 +811,12 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .ctx-item.sure, .ctx-item.sure:hover { background: #ff3b5c; color: #fff; }
 .row.cmd.sure, .row.cmd.sure.sel { background: #2a0d13; box-shadow: 0 3px 12px rgba(0, 0, 0, .35), inset 0 0 0 1.5px #ff3b5c; }
 .row.cmd.sure .mqbox { color: #ff9aa8; }
+
+.snooze-btn { flex: none; height: 20px; padding: 0 6px; border-radius: 99px; background: rgba(255, 255, 255, .1); color: rgba(255, 255, 255, .78); font-size: 10px; font-weight: 600; white-space: nowrap; transition: background .12s, color .12s; }
+.snooze-btn:hover { background: #f5b942; color: #000; }
+.snooze-btn:active { transform: scale(.93); }
+#tm-snooze { color: #f5b942; background: rgba(245, 185, 66, .14); }
+#tm-snooze:hover { background: #f5b942; color: #000; }
 
 /* buttons that looked like plain words */
 .branch-head .go, .tb-acts .go { flex: none; height: 22px; padding: 0 10px; border-radius: 11px; background: rgba(255, 255, 255, .12); font-size: 11px; white-space: nowrap; }

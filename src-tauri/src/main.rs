@@ -59,6 +59,10 @@ fn set_hitbox(l: i32, t: i32, r: i32, b: i32, vw: i32, vh: i32) {
     hit::set_hitbox(l, t, r, b, vw, vh)
 }
 #[tauri::command]
+fn set_stack_open(open: bool) {
+    hit::set_stack_open(open)
+}
+#[tauri::command]
 fn set_typing(window: tauri::WebviewWindow, on: bool, restore: bool) -> Value {
     let ctx = hit::set_typing(on, restore);
     if on {
@@ -490,6 +494,7 @@ fn main() {
     }
     settings::load();
     hit::HOTKEY_WANTED.store(settings::flag("noteHotkey") && debug.is_none(), SeqCst);
+    hit::FOLLOW_CURSOR_MON.store(settings::get("monitor").as_str() == Some("cursor"), SeqCst);
 
     let mut builder = tauri::Builder::default();
     if debug.is_none() {
@@ -498,7 +503,7 @@ fn main() {
     }
     builder
         .invoke_handler(tauri::generate_handler![
-            set_interactive, set_hitbox, set_typing, lost_click, media, seek, set_volume, toggle_mute, set_viz, notif_act, notif_dismiss, notif_clear,
+            set_interactive, set_hitbox, set_stack_open, set_typing, lost_click, media, seek, set_volume, toggle_mute, set_viz, notif_act, notif_dismiss, notif_clear,
             clips_get, clip_copy, clip_pin, clip_remove, clips_clear, copy_text,
             shelf_get, shelf_add, shelf_add_data, shelf_add_url, shelf_remove, shelf_clear, shelf_reveal, shelf_drag, open_download,
             settings_get, settings_set, action, open_url, ocr_done, speedo_cmd, update_check, update_install,

@@ -17,6 +17,7 @@ window.qazi = {
 
   setInteractive: (v) => quiet(invoke('set_interactive', { on: !!v })),
   setHitbox: (l, t, r, b, vw, vh) => quiet(invoke('set_hitbox', { l: Math.round(l), t: Math.round(t), r: Math.round(r), b: Math.round(b), vw: Math.round(vw || window.innerWidth), vh: Math.round(vh || window.innerHeight) })),
+  setStackOpen: (v) => quiet(invoke('set_stack_open', { open: !!v })),
   setTyping: (v, restore) => invoke('set_typing', { on: !!v, restore: !!restore }).catch(() => ({})),
   lostClick: (info) => quiet(invoke('lost_click', { info: String(info) })),
 

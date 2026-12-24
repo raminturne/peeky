@@ -32,6 +32,7 @@ fn defaults() -> Map<String, Value> {
         "musicTheme": "sky",        // what plays behind the track: "sky" (colours of the cover) or a skin
         "netAlerts": true, "sensorDot": true, "smartCopy": true, "otpDetect": true, "musicReact": true, "autoUpdate": true,
         "iconSize": "large",        // "normal" | "large"
+        "monitor": "primary",       // "primary" | "cursor" (multi-monitor placement)
         "toolbar": Value::Null,     // custom toolbar order, branches (groups) and hidden icons
     })
     .as_object()
@@ -142,6 +143,12 @@ pub fn apply(key: &str, value: &Value) {
         "iconSize" => {
             if let Some(v) = value.as_str().filter(|v| ["normal", "large"].contains(v)) {
                 put(key, v.into());
+            }
+        }
+        "monitor" => {
+            if let Some(v) = value.as_str().filter(|v| ["primary", "cursor"].contains(v)) {
+                put(key, v.into());
+                crate::hit::FOLLOW_CURSOR_MON.store(v == "cursor", std::sync::atomic::Ordering::SeqCst);
             }
         }
         "toolbar" => {

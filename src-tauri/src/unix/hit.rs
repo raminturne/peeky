@@ -13,6 +13,9 @@ pub const WIN_H: f64 = 470.0;
 
 pub static OFFSET_Y: AtomicIsize = AtomicIsize::new(0);
 pub static HOTKEY_WANTED: AtomicBool = AtomicBool::new(true);
+pub static FOLLOW_CURSOR_MON: AtomicBool = AtomicBool::new(false);
+
+pub fn set_stack_open(_open: bool) {}
 
 static WIN: OnceLock<WebviewWindow> = OnceLock::new();
 static INTERACTIVE: AtomicBool = AtomicBool::new(false);

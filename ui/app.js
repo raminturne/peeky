@@ -949,6 +949,7 @@ function closeCtx() {
   st.ctxOpen = false; st.ctxView = null;
   ctxMenu.classList.remove('on'); ctxMenu.textContent = '';
   closeCtxSub();
+  window.qazi.setStackOpen(!!st.stackOpen);
   render();
 }
 function fillCtxList(container, items, isSub) {
@@ -973,13 +974,18 @@ function fillCtxList(container, items, isSub) {
         $$('#ctx-menu .ctx-item.open').forEach((el) => el.classList.remove('open'));
         b.classList.add('open');
         fillCtxList(ctxSub, it.sub, true);
+        ctxSub.style.maxHeight = '';
         ctxSub.classList.add('on');
         const br = b.getBoundingClientRect(), mr = ctxMenu.getBoundingClientRect();
-        const sw = ctxSub.offsetWidth || 190, sh = ctxSub.offsetHeight || 160;
+        const maxSubH = Math.max(120, window.innerHeight - 16);
+        ctxSub.style.maxHeight = maxSubH + 'px';
+        const sw = ctxSub.offsetWidth || 190, sh = Math.min(ctxSub.scrollHeight + 10, maxSubH);
         let sx = mr.right + 4;
         if (sx + sw > window.innerWidth - 8) sx = Math.max(8, mr.left - sw - 4);
         const sy = clamp(br.top - 5, 8, Math.max(8, window.innerHeight - sh - 8));
         ctxSub.style.left = sx + 'px'; ctxSub.style.top = sy + 'px';
+        ctxSub.style.maxHeight = Math.max(120, window.innerHeight - sy - 8) + 'px';
+        ctxSub.scrollTop = 0;
       };
       b.addEventListener('mouseenter', b._openSub);
       b.addEventListener('click', (e) => { e.stopPropagation(); b._openSub(); });
@@ -1033,16 +1039,21 @@ function openCtx(x, y, items, keepView) {
   if (!items || !items.length) return;
   closeCtxSub();
   fillCtxList(ctxMenu, items, false);
+  const maxMenuH = Math.max(120, window.innerHeight - 16);
+  ctxMenu.style.maxHeight = maxMenuH + 'px';
   ctxMenu.classList.add('on');
-  const mw = ctxMenu.offsetWidth || 200, mh = ctxMenu.offsetHeight || 200;
+  const mw = ctxMenu.offsetWidth || 200, mh = Math.min(ctxMenu.scrollHeight + 10, maxMenuH);
   const cx = clamp(x, 8, Math.max(8, window.innerWidth - mw - 8));
   const cy = clamp(y, 8, Math.max(8, window.innerHeight - mh - 8));
   ctxMenu.style.left = cx + 'px';
   ctxMenu.style.top = cy + 'px';
+  ctxMenu.style.maxHeight = Math.max(120, window.innerHeight - cy - 8) + 'px';
+  ctxMenu.scrollTop = 0;
   st.ctxOpen = true;
   st.ctxView = keepView || null;
   st.holdUntil = Date.now() + 900;
   st.hover = true;
+  window.qazi.setStackOpen(true);
   syncMouse(); render();
 }
 function hiddenSubItems() {
@@ -1286,6 +1297,7 @@ function buildContextMenu(target) {
     const items = [
       { icon: 'cmd', label: 'Command Bar', key: 'Ctrl+Alt+Space', tone: 'accent', run: () => openCmd() },
       { icon: 'eye', label: 'Toggle Pill', key: 'Ctrl+Alt+Down', run: () => { if (st.stackOpen) setStack(false); st.manual = null; st.hover = !st.hover; if (st.hover) st.enteredAt = 0; else st.leftAt = Date.now(); syncMouse(); render(); } },
+      { icon: 'copy', label: 'Copy Latest OTP', key: 'Ctrl+Alt+O', run: () => copyLatestOtp() },
       { icon: 'pinshot', label: 'Pin Screenshot', key: 'Ctrl+Alt+P', run: () => window.qazi.action('pin') },
       { icon: 'qr', label: 'Scan QR Code', key: 'Ctrl+Alt+Q', run: () => window.qazi.action('qr') },
       { icon: 'scan', label: 'Grab Text (OCR)', key: 'Ctrl+Alt+T', run: () => window.qazi.action('ocr') },
@@ -1508,6 +1520,7 @@ function setStack(open, kind) {
   st.stackOpen = open;
   if (open) st.stackKind = kind;
   stackEl.classList.toggle('open', open);
+  window.qazi.setStackOpen(open || !!st.ctxOpen);
   window.qazi.setMon(open && kind === 'mon');
   if (open && kind === 'speedo') loadLocations();
   if (open && kind === 'vault') window.qazi.vaultList().then(setVault);
@@ -2595,6 +2608,14 @@ function nudge(dir) {
 }
 $('#tm-minus').addEventListener('click', () => { nudge(-1); tick(); });
 $('#tm-plus').addEventListener('click', () => { nudge(1); tick(); });
+$('#tm-snooze').addEventListener('click', () => {
+  const base = timer.running ? Math.max(Date.now(), timer.endAt) : Date.now() + (timer.done ? 0 : timer.left);
+  timer.endAt = base + 5 * 60000;
+  timer.left = Math.max(0, timer.endAt - Date.now());
+  timer.running = true; timer.done = false;
+  tick(); render();
+  showHud('timer', 'Snoozed +5m', mmss(timer.left), 1600, 'amber');
+});
 $('#tm-start').addEventListener('click', () => {
   if (timer.running) { timer.left = Math.max(0, timer.endAt - Date.now()); timer.running = false; }
   else { if (timer.left <= 0) timer.left = 25 * 60000; timer.done = false; timer.endAt = Date.now() + timer.left; timer.running = true; }
@@ -2851,6 +2872,8 @@ function buildCmdList(raw) {
 
   // 8. Built-in quick actions
   const ACTIONS = [
+    { id: 'toggle', icon: 'eye', title: 'Toggle Pill', sub: 'Open or close toolbar (Ctrl+Alt+Down)', keys: 'toggle pill toolbar باز بسته پیل نوار', tag: 'Tool', noRestore: true, run: () => { st.manual = 'tools'; st.enteredAt = 0; st.hover = true; syncMouse(); render(); } },
+    { id: 'otp', icon: 'copy', title: 'Copy Latest OTP / 2FA Code', sub: 'Copies the newest verification code (Ctrl+Alt+O)', keys: 'otp 2fa code verify کد تایید پیامک', tag: 'OTP', tagCls: 'calc', noRestore: true, run: () => copyLatestOtp() },
     { id: 'pin', icon: 'pinshot', title: 'Pin Screenshot', sub: 'Float a screen region on top (Ctrl+Alt+P)', keys: 'pin screenshot پین اسکرین شات snipaste', tag: 'Tool', noRestore: true, run: () => window.qazi.action('pin') },
     { id: 'pinclip', icon: 'pinshot', title: 'Pin Clipboard Image', sub: 'Float the copied image on screen', keys: 'pin clip clipboard image پین عکس کلیپ', tag: 'Tool', noRestore: true, run: async () => { if (!(await window.qazi.pinClip())) showHud('pinshot', 'No image on clipboard', '', 2000, 'faded'); } },
     { id: 'qr', icon: 'qr', title: 'Scan QR Code', sub: 'Drag a box around a QR code (Ctrl+Alt+Q)', keys: 'qr scan barcode کیوآر اسکن کد', tag: 'Tool', noRestore: true, run: () => window.qazi.action('qr') },
@@ -2864,6 +2887,7 @@ function buildCmdList(raw) {
     { id: 'clips', icon: 'clipboard', title: 'Clipboard History', sub: 'Recent text & images', keys: 'clipboard history clips کلیپ بورد کپی', tag: 'Tool', noRestore: true, run: () => { st.holdUntil = Date.now() + 5000; setStack(true, 'clips'); } },
     { id: 'notes', icon: 'jot', title: 'Quick Notes', sub: 'Notes & reminders', keys: 'notes یادداشت', tag: 'Tool', noRestore: true, run: () => { st.holdUntil = Date.now() + 5000; setStack(true, 'notes'); } },
     { id: 'toolbar', icon: 'branch', title: 'Customize Toolbar', sub: 'Drag & drop icons, branches and hidden items', keys: 'toolbar customize branch folder icons نوار ابزار شاخه کاستوم آیکون', tag: 'Prefs', noRestore: true, run: () => { setTab = 'toolbar'; st.holdUntil = Date.now() + 8000; setStack(true, 'settings'); } },
+    { id: 'monmode', icon: 'eye', title: st.monitor === 'cursor' ? 'Monitor: Follow Cursor → Primary' : 'Monitor: Primary → Follow Cursor', sub: 'Multi-monitor placement for the pill', keys: 'monitor screen display primary cursor مانیتور صفحه نمایشگر', tag: 'Prefs', noRestore: true, run: () => { const next = st.monitor === 'cursor' ? 'primary' : 'cursor'; window.qazi.setSetting('monitor', next); showHud('eye', 'Monitor', next === 'cursor' ? 'Follow cursor' : 'Primary display', 1800, 'pop'); } },
     { id: 'settings', icon: 'gear', title: 'Settings', sub: 'Themes, alerts, shortcuts & toolbar', keys: 'settings preferences تنظیمات', tag: 'Prefs', noRestore: true, run: () => { st.holdUntil = Date.now() + 5000; setStack(true, 'settings'); } },
     { id: 'lock', icon: 'lock', title: 'Lock PC', sub: 'Lock Windows screen now', keys: 'lock screen قفل سیستم', tag: 'Power', tagCls: 'pwr', noRestore: true, run: () => window.qazi.powerNow('lock') },
     { id: 'sleepnow', icon: 'moon', title: 'Sleep PC Now', sub: 'Put computer to sleep immediately', keys: 'sleep suspend خواب الان', tag: 'Power', tagCls: 'pwr', noRestore: true, run: () => window.qazi.powerNow('sleep') },
@@ -2883,6 +2907,23 @@ function buildCmdList(raw) {
     }
   }
 
+  // 8b. Quick theme & eye style switching (searchable in English & Persian)
+  if (words.length) {
+    for (const id of ALL_SKINS) {
+      const name = themeName(id);
+      const hay = `theme skin تم پوسته ${id} ${name}`.toLowerCase();
+      if (words.every((w) => hay.includes(w))) {
+        push({ icon: st.skin === id ? 'check' : 'drop', title: `Theme: ${name}`, sub: st.skin === id ? 'Active theme' : 'Switch resting pill theme', tag: 'Theme', run: () => { window.qazi.setSetting('skin', id); showHud('drop', 'Theme', name, 1400, 'pop'); } });
+      }
+    }
+    for (const [id, name] of EYES) {
+      const hay = `eye eyes style چشم استایل ${id} ${name}`.toLowerCase();
+      if (words.every((w) => hay.includes(w))) {
+        push({ icon: st.eyes === id && st.face === 'eyes' ? 'check' : 'eye', title: `Eyes: ${name}`, sub: 'Switch resting eye style', tag: 'Eyes', run: () => { window.qazi.setSetting('eyes', id); if (st.face !== 'eyes') window.qazi.setSetting('face', 'eyes'); showHud('eye', 'Eyes', name, 1400, 'pop'); } });
+      }
+    }
+  }
+
   // 9. Unified search across Notes, Clips, Vault when query >= 2 chars
   if (ql.length >= 2) {
     for (const n of st.notes) {
@@ -2893,8 +2934,12 @@ function buildCmdList(raw) {
     }
     for (const c of st.clips) {
       if (out.length >= 16) break;
-      if (c.kind === 'text' && C.faDigits(c.preview).toLowerCase().includes(ql)) {
-        push({ icon: 'clipboard', title: c.preview, sub: 'Copy from history', tag: 'Clip', run: () => { window.qazi.clipCopy(c.id); flash('Copied — paste with Ctrl+V'); } });
+      const isClipQ = /^(clip|کلیپ|history|کپی)/i.test(ql);
+      if (c.kind === 'text' && (isClipQ || C.faDigits(c.preview).toLowerCase().includes(ql))) {
+        push({ icon: c.pinned ? 'pin' : 'clipboard', title: c.preview, sub: (c.pinned ? 'Pinned · ' : '') + 'Copy from history', tag: 'Clip', run: () => { window.qazi.clipCopy(c.id); flash('Copied — paste with Ctrl+V'); } });
+        if (isClipQ && out.length < 16) {
+          push({ icon: c.pinned ? 'pin' : 'pinned', title: (c.pinned ? 'Unpin: ' : 'Pin: ') + c.preview, sub: 'Toggle pin in clipboard history', tag: 'Pin', run: () => { window.qazi.clipPin(c.id); flash(c.pinned ? 'Unpinned' : 'Pinned'); } });
+        }
       }
     }
     for (const v of (st.vault.items || [])) {
@@ -3166,6 +3211,18 @@ function renderNotes() {
       chip.title = (n.fired ? 'Reminded · ' : 'Click to reschedule · ') + `${sd} ${C.SHAMSI_FA[sm - 1]} ${sy} · ${qd} ${C.QAMARI_FA[qm - 1]} ${qy} · ${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
       chip.addEventListener('click', (e) => { e.stopPropagation(); st.remEdit = n; st.remOpen = true; renderStack(); });
       row.appendChild(chip);
+      for (const mins of [5, 15]) {
+        const sn = document.createElement('button'); sn.className = 'snooze-btn'; sn.textContent = `+${mins}m`;
+        sn.title = `Snooze reminder by ${mins} minutes`;
+        sn.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          const base = n.remind && n.remind > Date.now() && !n.fired ? n.remind : Date.now();
+          const next = base + mins * 60000;
+          setNotes(await window.qazi.noteSave(n.id, n.text, next));
+          showHud('bell', `Snoozed +${mins}m`, fmtWhen(next), 1800, 'amber');
+        });
+        row.appendChild(sn);
+      }
     } else {
       const cb = document.createElement('button'); cb.className = 'act'; cb.title = 'Set Shamsi / Qamari reminder'; cb.innerHTML = svg('cal');
       cb.addEventListener('click', (e) => { e.stopPropagation(); st.remEdit = n; st.remOpen = true; renderStack(); });
@@ -3840,13 +3897,14 @@ function renderPower() {
 const SETTINGS = {
   autoStart: ['toggle', 'Start with Windows'],
   autoUpdate: ['toggle', 'Update automatically', 'Installs when you step away'],
-  noteHotkey: ['toggle', 'Keyboard shortcuts', 'Ctrl+Alt + Down / Space / N / T / P / Q'],
+  noteHotkey: ['toggle', 'Keyboard shortcuts', 'Ctrl+Alt + Down / Space / N / T / P / Q / O'],
   tour: ['button', 'What Peeky can do', '', 'Show me'],
   iconSize: ['seg', 'Icon size', '', [['normal', 'Normal'], ['large', 'Large']]],
   musicReact: ['toggle', 'Theme moves with music', 'The animated themes'],
   visuals: ['toggle', 'Night sky with music', 'On the black theme'],
   calendar: ['seg', 'Date', '', [['gregorian', 'Greg.'], ['shamsi', 'Shamsi'], ['shamsi-fa', 'شمسی'], ['qamari', 'قمری'], ['both', 'Both']]],
   autoHide: ['toggle', 'Hide over windows', 'Tucks away while a window is underneath'],
+  monitor: ['seg', 'Display', 'Keep on primary screen or follow the cursor', [['primary', 'Primary'], ['cursor', 'Follow cursor']]],
   hideVideo: ['toggle', 'Stay out of videos', 'No player or alerts over a film or game'],
   smallPlayer: ['toggle', 'Small player while music plays', 'Cover and waves; hover for the controls'],
   notifSeconds: ['step', 'A notification stays for', '', 2, 10, 's'],
@@ -3866,7 +3924,7 @@ const SETTINGS_TABS = [
   ['general', 'gear', 'General', ['autoStart', 'autoUpdate', 'noteHotkey', 'tour']],
   ['toolbar', 'branch', 'Toolbar', []],
   ['look', 'drop', 'Look', ['iconSize', 'musicReact', 'visuals', 'calendar']],      // under "More"; themes and eyes are cards
-  ['pill', 'eye', 'Behaviour', ['autoHide', 'hideVideo', 'smallPlayer', 'notifSeconds', 'dnd']],
+  ['pill', 'eye', 'Behaviour', ['autoHide', 'monitor', 'hideVideo', 'smallPlayer', 'notifSeconds', 'dnd']],
   ['alerts', 'bell', 'Alerts', ['otpDetect', 'deviceAlerts', 'downloadAlerts', 'netAlerts', 'sensorDot', 'copyPreview']],
   ['tools', 'tray', 'Tools', ['shelf', 'clipHistory', 'smartCopy', 'beamDir']],
 ];
@@ -4285,7 +4343,19 @@ window.qazi.onOpen((what) => {
   st.holdUntil = Date.now() + 9000; st.revealUntil = Date.now() + 9000;
   setStack(true, what === 'settings' ? 'settings' : st.stackKind);
 });
+function copyLatestOtp() {
+  const hit = (st.notif && st.notif.otp) || (sideN && sideN.otp) || (st.history.find((h) => h && h.otp) || {}).otp || '';
+  if (hit) { copyOtpCode(hit); return true; }
+  showHud('copy', 'No recent OTP code', 'Waiting for a 2FA alert', 2000, 'faded');
+  return false;
+}
 window.qazi.onHotkey((what) => {
+  if (what === 'escape') {
+    if (st.ctxOpen) { closeCtx(); return; }
+    if (st.stackOpen && !st.remOpen) { setStack(false); st.manual = null; render(); }
+    return;
+  }
+  if (what === 'otp') { copyLatestOtp(); return; }
   if (what === 'toggle') {
     if (!st.tucked && (cur === 'tools' || st.stackOpen || st.manual === 'tools')) {
       setStack(false);
@@ -4344,6 +4414,7 @@ let hinted = false, toured = false;
 const applySettings = (s) => {
   if (!s) return;
   st.autoHide = s.autoHide !== false;
+  st.monitor = s.monitor === 'cursor' ? 'cursor' : 'primary';
   st.hideVideo = s.hideVideo !== false;
   st.notifMs = clamp(Number(s.notifSeconds) || 4, 2, 15) * 1000;
   st.deviceAlerts = s.deviceAlerts !== false;
