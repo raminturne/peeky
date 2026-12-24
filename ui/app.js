@@ -125,18 +125,53 @@ function syncMouse(force) {
   const want = st.hover || (st.typing && !st.parked) || st.dragOut || st.tbDragging;
   if (force || want !== mouseSent) { mouseSent = want; window.qazi.setInteractive(want); }
 }
+function applyDockEdge(edge, pos) {
+  const e = ['top', 'bottom', 'left', 'right'].includes(edge) ? edge : 'top';
+  st.dockEdge = e;
+  if (typeof pos === 'number' && isFinite(pos)) st.dockPos = clamp(pos, 0, 1);
+  document.body.classList.remove('edge-top', 'edge-bottom', 'edge-left', 'edge-right');
+  document.body.classList.add('edge-' + e);
+  document.body.dataset.edge = e;
+  lastHitboxKey = '';
+  syncHitbox();
+}
 function syncHitbox() {
   let l = 0, t = 0, r = 0, b = 0;
   const vw = Math.round(window.innerWidth || 780), vh = Math.round(window.innerHeight || 470);
   if (!st.tucked) {
-    const cx = vw / 2;
+    const edge = st.dockEdge || 'top';
     const w = Math.max(island.clientWidth || 0, Number(island.dataset.w) || 84);
     const h = st.iconSize === 'large' ? 42 : 36;
-    l = Math.round(cx - w / 2); t = 0; r = Math.round(cx + w / 2); b = 8 + h;
+    if (edge === 'bottom') {
+      const cx = vw / 2;
+      l = Math.round(cx - w / 2); r = Math.round(cx + w / 2); t = vh - 8 - h; b = vh;
+    } else if (edge === 'left') {
+      l = 0; r = 8 + w; t = 0; b = 8 + h;
+    } else if (edge === 'right') {
+      l = vw - 8 - w; r = vw; t = 0; b = 8 + h;
+    } else {
+      const cx = vw / 2;
+      l = Math.round(cx - w / 2); t = 0; r = Math.round(cx + w / 2); b = 8 + h;
+    }
   }
   const key = `${l},${t},${r},${b},${vw},${vh}`;
   if (key !== lastHitboxKey) { lastHitboxKey = key; window.qazi.setHitbox(l, t, r, b, vw, vh); }
 }
+const dockGrip = $('#dock-grip');
+if (dockGrip) {
+  dockGrip.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation();
+    st.hover = true; syncMouse();
+    window.qazi.dockDragStart();
+  });
+  dockGrip.addEventListener('dblclick', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    window.qazi.dockReset();
+    showHud('eye', 'Position reset', 'Top center', 1400, 'pop');
+  });
+}
+window.qazi.onDockEdge((d) => { if (d) applyDockEdge(d.edge, d.pos); });
 window.addEventListener('resize', syncHitbox);
 let mouseBeat = 0;
 setInterval(() => { if (mouseSent || ++mouseBeat % 4 === 0) syncMouse(true); }, 500);      // repeated, so one lost message can never leave the pill unclickable
@@ -281,8 +316,15 @@ let peekT = 0;
 function evalHover(x, y) {
   if (x === undefined) return;
   const jumped = Math.hypot(x - st.lx, y - st.ly); st.lx = x; st.ly = y;
-  if (st.tucked) {     // stay click-through; touching the top edge brings it out immediately
-    const inZone = Math.abs(x - window.innerWidth / 2) < 110 && y <= 10;
+  if (st.tucked) {     // stay click-through; touching the active screen edge brings it out immediately
+    const edge = st.dockEdge || 'top';
+    const inZone = edge === 'bottom'
+      ? (Math.abs(x - window.innerWidth / 2) < 110 && y >= window.innerHeight - 10)
+      : edge === 'left'
+        ? (x <= 12 && y >= 0 && y <= 120)
+        : edge === 'right'
+          ? (x >= window.innerWidth - 12 && y >= 0 && y <= 120)
+          : (Math.abs(x - window.innerWidth / 2) < 110 && y <= 10);
     if (!inZone) { st.peekSince = 0; clearTimeout(peekT); }
     else if (!st.peekSince) {
       st.peekSince = Date.now();
@@ -302,18 +344,35 @@ function hoverNow() {
   const padX = st.hover ? 34 : 16;
   const padB = st.hover ? 30 : 14;
   // Also union with the expected landed pill rect so mid-animation untucking never drops hover.
-  const cx = window.innerWidth / 2;
+  const edge = st.dockEdge || 'top';
   const targetW = Math.max(r.width, Number(island.dataset.w) || 84);
   const pillH = st.iconSize === 'large' ? 42 : 36;
-  const landedBottom = 8 + pillH;
-  const inLive = x >= r.left - padX && x <= r.right + padX && y >= 0 && y <= r.bottom + padB;
-  const inLanded = x >= cx - targetW / 2 - padX && x <= cx + targetW / 2 + padX && y >= 0 && y <= landedBottom + padB;
+  const cx = window.innerWidth / 2;
+  let inLanded = false;
+  let inLive = false;
+  if (edge === 'bottom') {
+    const landedTop = window.innerHeight - 8 - pillH;
+    inLive = x >= r.left - padX && x <= r.right + padX && y >= r.top - padB && y <= window.innerHeight;
+    inLanded = x >= cx - targetW / 2 - padX && x <= cx + targetW / 2 + padX && y >= landedTop - padB && y <= window.innerHeight;
+  } else if (edge === 'left') {
+    inLive = x >= 0 && x <= r.right + padX && y >= 0 && y <= r.bottom + padB;
+    inLanded = x >= 0 && x <= 8 + targetW + padX && y >= 0 && y <= 8 + pillH + padB;
+  } else if (edge === 'right') {
+    inLive = x >= r.left - padX && x <= window.innerWidth && y >= 0 && y <= r.bottom + padB;
+    inLanded = x >= window.innerWidth - 8 - targetW - padX && x <= window.innerWidth && y >= 0 && y <= 8 + pillH + padB;
+  } else {
+    const landedBottom = 8 + pillH;
+    inLive = x >= r.left - padX && x <= r.right + padX && y >= 0 && y <= r.bottom + padB;
+    inLanded = x >= cx - targetW / 2 - padX && x <= cx + targetW / 2 + padX && y >= 0 && y <= landedBottom + padB;
+  }
   let inside = inLive || inLanded;
   if (!inside && st.stackOpen) {      // the stack and the bridge corridor leading to it count as "on the island"
     const s = stackEl.getBoundingClientRect();
     const spX = st.hover ? 30 : 10, spB = st.hover ? 30 : 14;
-    const inStack = x >= s.left - spX && x <= s.right + spX && y >= r.bottom && y <= s.bottom + spB;
-    const inBridge = y >= 0 && y <= s.top + 12 && x >= Math.min(r.left, s.left) - spX && x <= Math.max(r.right, s.right) + spX;
+    const inStack = x >= s.left - spX && x <= s.right + spX && y >= (edge === 'bottom' ? s.top - spB : r.bottom) && y <= (edge === 'bottom' ? r.top : s.bottom + spB);
+    const inBridge = edge === 'bottom'
+      ? (y >= s.bottom - 12 && y <= window.innerHeight && x >= Math.min(r.left, s.left) - spX && x <= Math.max(r.right, s.right) + spX)
+      : (y >= 0 && y <= s.top + 12 && x >= Math.min(r.left, s.left) - spX && x <= Math.max(r.right, s.right) + spX);
     inside = inStack || inBridge;
   }
   if (!inside && st.tbDragging) {
@@ -1307,6 +1366,9 @@ function buildContextMenu(target) {
       { icon: 'drop', label: 'Theme', sub: themeSubItems() },
       { icon: 'eye', label: st.face === 'eyes' ? 'Resting pill: Eyes → Clock' : 'Resting pill: Clock → Eyes', run: () => window.qazi.setSetting('face', st.face === 'eyes' ? 'clock' : 'eyes') },
       ...toolbarPrefsItems(),
+      ...(st.dockEdge && (st.dockEdge !== 'top' || Math.abs((st.dockPos ?? 0.5) - 0.5) > 0.02)
+        ? [{ icon: 'reset', label: 'Reset Pill Position (Top Center)', run: () => window.qazi.dockReset() }]
+        : []),
       'sep',
       { icon: 'gear', label: 'Settings', run: () => { st.holdUntil = Date.now() + 5000; setStack(true, 'settings'); } },
     ];
@@ -4415,6 +4477,7 @@ const applySettings = (s) => {
   if (!s) return;
   st.autoHide = s.autoHide !== false;
   st.monitor = s.monitor === 'cursor' ? 'cursor' : 'primary';
+  applyDockEdge(s.dockEdge || 'top', typeof s.dockPos === 'number' ? s.dockPos : 0.5);
   st.hideVideo = s.hideVideo !== false;
   st.notifMs = clamp(Number(s.notifSeconds) || 4, 2, 15) * 1000;
   st.deviceAlerts = s.deviceAlerts !== false;

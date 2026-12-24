@@ -514,8 +514,11 @@ body.daylight #island .sep { background: rgba(24, 34, 47, .25); }
 .set-tabs button.on { background: #fff; color: #000; font-weight: 600; }
 .set-tabs button:active { transform: scale(.95); }
 .set-ver { margin-top: auto; padding: 0 9px 2px; font-size: 10.5px; color: rgba(255, 255, 255, .35); }
-.set-pane { flex: 1; min-width: 0; padding: 6px 14px 8px 16px; overflow-y: auto; scrollbar-width: none; }
-.set-pane::-webkit-scrollbar { display: none; }
+.set-pane { flex: 1; min-width: 0; min-height: 0; padding: 6px 10px 10px 14px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .28) transparent; }
+.set-pane::-webkit-scrollbar { width: 5px; }
+.set-pane::-webkit-scrollbar-track { background: transparent; margin: 8px 0; }
+.set-pane::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .28); border-radius: 99px; }
+.set-pane::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, .48); }
 .srow { display: flex; align-items: center; gap: 12px; min-height: 39px; padding: 4px 0; box-shadow: inset 0 -1px 0 rgba(255, 255, 255, .06); animation: srowin .18s ease-out both; }
 .srow:last-child { box-shadow: none; }
 @keyframes srowin { from { opacity: 0; } }
@@ -626,7 +629,7 @@ body.icons-lg .ib.branch .b-grid svg { width: 8.5px; height: 8.5px; }
 .branch-tile:hover span { color: rgba(0, 0, 0, .75); }
 
 /* ------------------------------------------------ drag-and-drop toolbar customizer inside Settings */
-.set-card { width: 440px; height: 344px; }
+.set-card { width: min(440px, calc(100vw - 24px)); height: min(344px, calc(100vh - 76px)); }
 .set-tabs { width: 114px; }
 .tb-ed { display: flex; flex-direction: column; gap: 10px; padding: 6px 0 8px; }
 .tb-sec-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 4px; }
@@ -817,6 +820,44 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .snooze-btn:active { transform: scale(.93); }
 #tm-snooze { color: #f5b942; background: rgba(245, 185, 66, .14); }
 #tm-snooze:hover { background: #f5b942; color: #000; }
+
+/* ------------------------------------------------ dock drag grip handle & 4-edge sticky anchoring */
+#dock-grip { position: absolute; left: 5px; top: 50%; transform: translateY(-50%); z-index: 12; width: 12px; height: 22px; border-radius: 6px; display: grid; grid-template-columns: repeat(2, 3px); grid-auto-rows: 3px; place-content: center; gap: 2px; cursor: grab; opacity: 0; background: transparent; transition: opacity .15s, background .15s; }
+#dock-grip i { width: 3px; height: 3px; border-radius: 50%; background: rgba(255, 255, 255, .58); pointer-events: none; }
+body.light #dock-grip i, body.daylight #dock-grip i { background: rgba(24, 24, 27, .48); }
+#island.hover #dock-grip, #island:hover #dock-grip, #dock-grip:hover { opacity: .92; }
+#dock-grip:hover { background: rgba(255, 255, 255, .14); }
+body.light #dock-grip:hover { background: rgba(0, 0, 0, .1); }
+#dock-grip:active { cursor: grabbing; opacity: 1; }
+#island.tucked #dock-grip { opacity: 0 !important; pointer-events: none; }
+[data-view="idle"] { padding-left: 16px; }
+[data-view="tools"] { padding-left: 20px; }
+
+/* Bottom edge */
+body.edge-bottom #island { top: auto; bottom: 8px; }
+body.edge-bottom #island.tucked, body.edge-bottom #island.tucked.hover { transform: translateX(-50%) translateY(41px); }
+body.edge-bottom #island.tucked.full { transform: translateX(-50%) translateY(48px); }
+body.edge-bottom.icons-lg #island.tucked, body.edge-bottom.icons-lg #island.tucked.hover { transform: translateX(-50%) translateY(47px); }
+body.edge-bottom.icons-lg #island.tucked.full { transform: translateX(-50%) translateY(54px); }
+body.edge-bottom #stack { top: auto; bottom: 56px; flex-direction: column-reverse; }
+body.edge-bottom #glow { top: auto; bottom: 0; }
+body.edge-bottom #side { top: auto; bottom: 15px; }
+
+/* Left edge */
+body.edge-left #island { left: 8px; transform: none; }
+body.edge-left #island.hover { transform: scale(1.03); }
+body.edge-left #island.tucked, body.edge-left #island.tucked.hover { transform: translateX(calc(-100% - 4px)); }
+body.edge-left #island.tucked.full { transform: translateX(calc(-100% - 12px)); }
+body.edge-left #stack { left: 8px; margin-left: 0; align-items: flex-start; }
+body.edge-left #glow { left: 0; margin-left: 0 !important; }
+
+/* Right edge */
+body.edge-right #island { left: auto; right: 8px; transform: none; }
+body.edge-right #island.hover { transform: scale(1.03); }
+body.edge-right #island.tucked, body.edge-right #island.tucked.hover { transform: translateX(calc(100% + 4px)); }
+body.edge-right #island.tucked.full { transform: translateX(calc(100% + 12px)); }
+body.edge-right #stack { left: auto; right: 8px; margin-left: 0; align-items: flex-end; }
+body.edge-right #glow { left: auto; right: 0; margin-left: 0 !important; }
 
 /* buttons that looked like plain words */
 .branch-head .go, .tb-acts .go { flex: none; height: 22px; padding: 0 10px; border-radius: 11px; background: rgba(255, 255, 255, .12); font-size: 11px; white-space: nowrap; }

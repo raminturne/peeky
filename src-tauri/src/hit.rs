@@ -24,7 +24,31 @@ pub static TYPING: AtomicBool = AtomicBool::new(false); // a text field is open:
 pub static DRAGGING: AtomicBool = AtomicBool::new(false); // a shelf file is on its way out
 pub static STACK_OPEN: AtomicBool = AtomicBool::new(false); // a panel or context menu is open (for Esc dismissal)
 pub static FOLLOW_CURSOR_MON: AtomicBool = AtomicBool::new(false); // follow cursor monitor instead of primary
+pub static DOCK_EDGE: AtomicI32 = AtomicI32::new(0); // 0=top, 1=bottom, 2=left, 3=right
+pub static DOCK_POS_BP: AtomicI32 = AtomicI32::new(500); // 0..=1000 along active edge
+pub static DOCK_DRAGGING: AtomicBool = AtomicBool::new(false); // dragging the dock grip handle
 static HEARTBEAT: AtomicU64 = AtomicU64::new(0);
+
+pub fn set_dock_edge_str(s: &str) {
+    let e = match s { "bottom" => 1, "left" => 2, "right" => 3, _ => 0 };
+    DOCK_EDGE.store(e, SeqCst);
+}
+pub fn dock_edge_str(e: i32) -> &'static str {
+    match e { 1 => "bottom", 2 => "left", 3 => "right", _ => "top" }
+}
+pub fn dock_drag_start() {
+    DOCK_DRAGGING.store(true, SeqCst);
+    INTERACTIVE.store(true, SeqCst);
+    HEARTBEAT.store(sys::now_ms(), SeqCst);
+}
+pub fn dock_reset() {
+    DOCK_EDGE.store(0, SeqCst);
+    DOCK_POS_BP.store(500, SeqCst);
+    crate::settings::put("dockEdge", "top".into());
+    crate::settings::put("dockPos", (0.5f64).into());
+    crate::settings::broadcast();
+    unsafe { place(sys::hwnd()); }
+}
 static PREV_FG: AtomicIsize = AtomicIsize::new(0);
 pub static OFFSET_Y: AtomicIsize = AtomicIsize::new(0); // debug runs sit lower, next to an installed copy
 static BOX_L: AtomicI32 = AtomicI32::new(0);
@@ -81,24 +105,50 @@ unsafe fn apply_style(h: HWND) {
     }
 }
 
-/// Top centre of the primary screen (or the monitor holding the cursor when `FOLLOW_CURSOR_MON` is enabled).
+/// Position the island window flush against the saved monitor edge (`top`, `bottom`, `left`, `right`) at `DOCK_POS_BP`.
 unsafe fn place(h: HWND) {
+    if h.0.is_null() {
+        return;
+    }
     let scale = GetDpiForWindow(h).max(96) as f64 / 96.0;
     let (w, hgt) = ((WIN_W * scale).round() as i32, (WIN_H * scale).round() as i32);
     let offset_y = OFFSET_Y.load(SeqCst) as i32;
-    let (mut x, mut y) = ((GetSystemMetrics(SM_CXSCREEN) - w) / 2, offset_y);
-    if FOLLOW_CURSOR_MON.load(SeqCst) {
+    let (mut ml, mut mt, mut mr, mut mb) = (0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+    if FOLLOW_CURSOR_MON.load(SeqCst) || DOCK_DRAGGING.load(SeqCst) {
         let mut pt = POINT::default();
         if GetCursorPos(&mut pt).is_ok() {
             let mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
             let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
             if GetMonitorInfoW(mon, &mut mi).as_bool() {
-                let rc = mi.rcMonitor;
-                x = rc.left + ((rc.right - rc.left) - w) / 2;
-                y = rc.top + offset_y;
+                ml = mi.rcMonitor.left;
+                mt = mi.rcMonitor.top;
+                mr = mi.rcMonitor.right;
+                mb = mi.rcMonitor.bottom;
             }
         }
     }
+    let mw = (mr - ml).max(w);
+    let mh = (mb - mt).max(hgt);
+    let frac = (DOCK_POS_BP.load(SeqCst).clamp(0, 1000) as f64) / 1000.0;
+    let edge = DOCK_EDGE.load(SeqCst);
+    let (x, y) = match edge {
+        1 => (
+            (ml + (mw as f64 * frac).round() as i32 - w / 2).clamp(ml, mr - w),
+            mb - hgt,
+        ),
+        2 => (
+            ml,
+            (mt + (mh as f64 * frac).round() as i32 - hgt / 2).clamp(mt, mb - hgt),
+        ),
+        3 => (
+            mr - w,
+            (mt + (mh as f64 * frac).round() as i32 - hgt / 2).clamp(mt, mb - hgt),
+        ),
+        _ => (
+            (ml + (mw as f64 * frac).round() as i32 - w / 2).clamp(ml, mr - w),
+            mt + offset_y,
+        ),
+    };
     let r = sys::rect_of(h);
     if r.left != x || r.top != y || r.right - r.left != w || r.bottom - r.top != hgt {
         let _ = SetWindowPos(h, None, x, y, w, hgt, SWP_NOZORDER | SWP_NOACTIVATE);
@@ -175,13 +225,63 @@ pub fn start() {
                 if tick % 200 < if calm { 4 } else { 1 } {
                     let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                 }
-                if tick % 240 < if calm { 4 } else { 1 } && (!FOLLOW_CURSOR_MON.load(SeqCst) || (!INTERACTIVE.load(SeqCst) && !TYPING.load(SeqCst))) {
+                if tick % 240 < if calm { 4 } else { 1 } && !DOCK_DRAGGING.load(SeqCst) && (!FOLLOW_CURSOR_MON.load(SeqCst) || (!INTERACTIVE.load(SeqCst) && !TYPING.load(SeqCst))) {
                     place(h);
                 }
             }
 
             let mut pt = POINT::default();
             if GetCursorPos(&mut pt).is_err() {
+                continue;
+            }
+            // Live drag-to-snap along any of the 4 monitor edges when user holds the dock grip handle.
+            if DOCK_DRAGGING.load(SeqCst) {
+                let d_held = GetAsyncKeyState(vk.0 as i32) < 0;
+                let mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+                let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+                if GetMonitorInfoW(mon, &mut mi).as_bool() {
+                    let rc = mi.rcMonitor;
+                    let mw = (rc.right - rc.left).max(1) as f64;
+                    let mh = (rc.bottom - rc.top).max(1) as f64;
+                    let dt = (pt.y - rc.top).max(0) as f64;
+                    let db = (rc.bottom - pt.y).max(0) as f64;
+                    let dl = (pt.x - rc.left).max(0) as f64;
+                    let dr = (rc.right - pt.x).max(0) as f64;
+                    let side_snap = 140.0;
+                    let edge = if dl < side_snap && dl <= dt && dl <= db && dl <= dr {
+                        2 // left
+                    } else if dr < side_snap && dr <= dt && dr <= db && dr < dl {
+                        3 // right
+                    } else if db < dt {
+                        1 // bottom
+                    } else {
+                        0 // top
+                    };
+                    let frac = match edge {
+                        2 | 3 => ((pt.y - rc.top) as f64 / mh).clamp(0.0, 1.0),
+                        _ => ((pt.x - rc.left) as f64 / mw).clamp(0.0, 1.0),
+                    };
+                    let bp = (frac * 1000.0).round() as i32;
+                    let prev_e = DOCK_EDGE.swap(edge, SeqCst);
+                    let prev_bp = DOCK_POS_BP.swap(bp, SeqCst);
+                    if edge != prev_e || (bp - prev_bp).abs() >= 2 {
+                        place(h);
+                        if edge != prev_e {
+                            sys::emit("dock-edge", json!({ "edge": dock_edge_str(edge), "pos": frac }));
+                        }
+                    }
+                    if !d_held {
+                        DOCK_DRAGGING.store(false, SeqCst);
+                        crate::settings::put("dockEdge", dock_edge_str(edge).into());
+                        crate::settings::put("dockPos", frac.into());
+                        crate::settings::broadcast();
+                        sys::emit("dock-edge", json!({ "edge": dock_edge_str(edge), "pos": frac }));
+                    }
+                } else if !d_held {
+                    DOCK_DRAGGING.store(false, SeqCst);
+                }
+                down = d_held;
+                calm = false;
                 continue;
             }
             let r = sys::rect_of(h);

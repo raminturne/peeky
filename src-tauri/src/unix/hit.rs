@@ -14,8 +14,12 @@ pub const WIN_H: f64 = 470.0;
 pub static OFFSET_Y: AtomicIsize = AtomicIsize::new(0);
 pub static HOTKEY_WANTED: AtomicBool = AtomicBool::new(true);
 pub static FOLLOW_CURSOR_MON: AtomicBool = AtomicBool::new(false);
+pub static DOCK_POS_BP: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(500);
 
 pub fn set_stack_open(_open: bool) {}
+pub fn set_dock_edge_str(_s: &str) {}
+pub fn dock_drag_start() {}
+pub fn dock_reset() {}
 
 static WIN: OnceLock<WebviewWindow> = OnceLock::new();
 static INTERACTIVE: AtomicBool = AtomicBool::new(false);
