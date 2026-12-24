@@ -120,11 +120,59 @@ const st = {
   stickUntil: 0, hudQuiet: false, missed: 0, later: [], smallPlayer: false, announceUntil: 0, cmdArm: '', cmdArmAt: 0,
 };
 // the window takes the mouse only while the cursor is on the island (or a text field is open)
-let mouseSent = null;
+let mouseSent = null, lastHitboxKey = '';
 function syncMouse(force) {
   const want = st.hover || (st.typing && !st.parked) || st.dragOut || st.tbDragging;
   if (force || want !== mouseSent) { mouseSent = want; window.qazi.setInteractive(want); }
 }
+function applyDockEdge(edge, pos) {
+  const e = ['top', 'bottom', 'left', 'right'].includes(edge) ? edge : 'top';
+  st.dockEdge = e;
+  if (typeof pos === 'number' && isFinite(pos)) st.dockPos = clamp(pos, 0, 1);
+  document.body.classList.remove('edge-top', 'edge-bottom', 'edge-left', 'edge-right');
+  document.body.classList.add('edge-' + e);
+  document.body.dataset.edge = e;
+  lastHitboxKey = '';
+  syncHitbox();
+}
+function syncHitbox() {
+  let l = 0, t = 0, r = 0, b = 0;
+  const vw = Math.round(window.innerWidth || 780), vh = Math.round(window.innerHeight || 470);
+  if (!st.tucked) {
+    const edge = st.dockEdge || 'top';
+    const w = Math.max(island.clientWidth || 0, Number(island.dataset.w) || 84);
+    const h = st.iconSize === 'large' ? 42 : 36;
+    if (edge === 'bottom') {
+      const cx = vw / 2;
+      l = Math.round(cx - w / 2); r = Math.round(cx + w / 2); t = vh - 8 - h; b = vh;
+    } else if (edge === 'left') {
+      l = 0; r = 8 + w; t = 0; b = 8 + h;
+    } else if (edge === 'right') {
+      l = vw - 8 - w; r = vw; t = 0; b = 8 + h;
+    } else {
+      const cx = vw / 2;
+      l = Math.round(cx - w / 2); t = 0; r = Math.round(cx + w / 2); b = 8 + h;
+    }
+  }
+  const key = `${l},${t},${r},${b},${vw},${vh}`;
+  if (key !== lastHitboxKey) { lastHitboxKey = key; window.qazi.setHitbox(l, t, r, b, vw, vh); }
+}
+const dockGrip = $('#dock-grip');
+if (dockGrip) {
+  dockGrip.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation();
+    st.hover = true; syncMouse();
+    window.qazi.dockDragStart();
+  });
+  dockGrip.addEventListener('dblclick', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    window.qazi.dockReset();
+    showHud('eye', 'Position reset', 'Top center', 1400, 'pop');
+  });
+}
+window.qazi.onDockEdge((d) => { if (d) applyDockEdge(d.edge, d.pos); });
+window.addEventListener('resize', syncHitbox);
 let mouseBeat = 0;
 setInterval(() => { if (mouseSent || ++mouseBeat % 4 === 0) syncMouse(true); }, 500);      // repeated, so one lost message can never leave the pill unclickable
 const timer = { left: 25 * 60000, endAt: 0, running: false, done: false };
@@ -149,20 +197,31 @@ function pickView() {
   if (st.shelfOn && st.shelf.length && !st.heldHidden) return 'held';      // held files stay on the pill until they are taken out
   const m = st.media;
   if (musicOn() && !st.menuMode && (m.playing || now - st.pausedAt < 12000)) return st.smallPlayer && !st.hover && now - st.leftAt > 500 && now > st.announceUntil ? 'mini' : 'media';
-  if (st.hover && now - st.enteredAt > 130) return 'tools';
-  if ((st.hover || now - st.leftAt < 380) && cur === 'tools') return 'tools';
+  if (st.hover) return 'tools';
+  if ((st.hover || now - st.leftAt < 750) && cur === 'tools') return 'tools';
   return 'idle';
 }
 const dragging = () => st.shelfOn && Date.now() - st.dragAt < 350;
 let stopAuraNow = null;
 function updateTuck() {
   const now = Date.now();
-  const want = !st.force && (st.full || (st.autoHide && st.covered));
-  // dwelling on the very top edge of the screen peeks the island back out
-  if (want && st.tucked && st.peekSince && now - st.peekSince > 350) { st.revealUntil = now + 1400; st.peekSince = 0; st.peeked = now; }
+  const want = !st.force && (st.forceTuck || st.full || (st.autoHide && st.covered));
+  // dwelling on the very top edge of the screen peeks the island back out and immediately locks hover open
+  if (want && st.tucked && st.peekSince && now - st.peekSince > 25) {
+    st.forceTuck = false;
+    st.revealUntil = now + 2200;
+    st.peekSince = 0;
+    st.peeked = now;
+    st.enteredAt = 0;
+    st.shy = null;
+    if (!st.hover) {
+      st.hover = true;
+      syncMouse();
+    }
+  }
   // a shutdown hours away must not hold the pill over your windows: it shows in the last five minutes
   const pwrShow = st.power.active && (st.power.endMs ? st.power.endMs - now : st.power.leftMs) <= (st.full ? 60000 : 300000);
-  const reveal = st.notif || now < st.volUntil || (now < st.hudUntil && !st.hudQuiet) || dragging() || st.dragOut || st.tbDragging || st.ctxOpen || st.scrubbing || st.hover || st.typing || timer.running || pwrShow || (st.shelfOn && st.shelf.length && !st.full) || st.stackOpen || st.manual === 'gen' || now < st.stickUntil || now < st.revealUntil || now < st.holdUntil || (!st.tucked && now - st.leftAt < 900);   // a running timer stays on screen, fullscreen or not
+  const reveal = st.notif || now < st.volUntil || (now < st.hudUntil && !st.hudQuiet) || dragging() || st.dragOut || st.tbDragging || st.ctxOpen || st.scrubbing || st.hover || st.typing || timer.running || pwrShow || (st.shelfOn && st.shelf.length && !st.full) || st.stackOpen || st.manual === 'gen' || now < st.stickUntil || now < st.revealUntil || now < st.holdUntil || (!st.tucked && now - st.leftAt < 1200);   // a running timer stays on screen, fullscreen or not
   const tucked = !!(want && !reveal);
   island.classList.toggle('full', st.full);
   if (tucked !== st.tucked) {
@@ -173,6 +232,10 @@ function updateTuck() {
     if (tucked) {
       if (stopAuraNow) stopAuraNow();
       if (st.hover) { st.hover = false; island.classList.remove('hover'); syncMouse(); }
+      syncHitbox();
+    } else {
+      syncHitbox();
+      evalHover(st.cx, st.cy);    // the cursor may already be resting where the pill lands
     }
   }
 }
@@ -200,9 +263,9 @@ function render() {
   if (st.ctxOpen && !st.hover && !st.tbDragging && now - st.leftAt > 1100) closeCtx();
   if (st.stackOpen && !st.hover && now - st.movedAt < 1000 && nearPanel()) st.leftAt = now;
   if (st.hover && st.stickUntil - now < 4500) st.stickUntil = 0;      // the pointer got there (the pill takes half a second to shrink)
-  const sticky = st.stackKind === 'vault' || st.stackKind === 'beam' || st.stackKind === 'cmd' || (st.stackKind === 'notes' && st.remOpen);
-  if (st.stackOpen && !sticky && away && now - st.leftAt > 900) setStack(false);
-  if (away && !st.stackOpen && now - st.leftAt > 380 && now > st.stickUntil && st.manual !== 'gen') st.manual = null;
+  const sticky = st.stackKind === 'vault' || st.stackKind === 'beam' || st.stackKind === 'cmd' || st.stackKind === 'settings' || st.stackKind === 'power' || st.stackKind === 'mon' || (st.stackKind === 'notes' && st.remOpen);
+  if (st.stackOpen && !sticky && away && now - st.leftAt > 1100) setStack(false);
+  if (away && !st.stackOpen && now - st.leftAt > 750 && now > st.stickUntil && st.manual !== 'gen') st.manual = null;
   const viz = st.media.playing && musicOn() && st.visuals;
   if (viz !== st.vizOn) { st.vizOn = viz; window.qazi.setViz(viz); }
   updateTuck();
@@ -218,12 +281,14 @@ function render() {
     views[v].classList.add('on');
     cur = v;
   }
-  const w = clamp(Math.ceil(views[cur].offsetWidth), 70, 720);
+  const maxW = Math.min(720, Math.max(120, Math.floor((window.innerWidth || 780) - 16)));
+  const w = clamp(Math.ceil(views[cur].offsetWidth), 70, maxW);
   if (island.dataset.w !== String(w)) {
     island.dataset.w = w;
     island.style.width = w + 'px';
     glow.style.width = w + 50 + 'px'; glow.style.marginLeft = -(w + 50) / 2 + 'px';
     if (sideN) placeSide();
+    syncHitbox();
   }
   if (st.cx !== undefined) { arrive(); hoverNow(); }      // the pill may have grown or shrunk under a resting cursor
   else foot = footOf();
@@ -240,17 +305,34 @@ setInterval(() => {
 }, 70);
 
 // ------------------------------------------------------------ cursor: hover + click-through
+// Convert host cursor events via normalized window ratios (nx/ny) so Windows TextScaleFactor / WebView2 zoom never shifts hitboxes.
+const toCss = (p) => (p && typeof p.nx === 'number'
+  ? { x: p.nx * window.innerWidth, y: p.ny * window.innerHeight }
+  : { x: p.x, y: p.y });
 let nativeCursorSeen = false;
-window.qazi.onCursor(({ x, y }) => { nativeCursorSeen = true; st.cx = x; st.cy = y; st.movedAt = Date.now(); evalHover(x, y); });
+window.qazi.onCursor((p) => { const { x, y } = toCss(p); nativeCursorSeen = true; st.cx = x; st.cy = y; st.movedAt = Date.now(); evalHover(x, y); });
 document.addEventListener('pointermove', (e) => { if (!nativeCursorSeen) { st.cx = e.clientX; st.cy = e.clientY; st.movedAt = Date.now(); evalHover(e.clientX, e.clientY); } }, { passive: true });
 document.addEventListener('mouseleave', () => { if (!nativeCursorSeen) { st.cx = -999; st.cy = -999; evalHover(-999, -999); } });
+let peekT = 0;
 function evalHover(x, y) {
   if (x === undefined) return;
   const jumped = Math.hypot(x - st.lx, y - st.ly); st.lx = x; st.ly = y;
-  if (st.tucked) {     // stay click-through; only a still rest on the top edge brings it back (not a dash to a browser tab)
-    const inZone = Math.abs(x - window.innerWidth / 2) < 60 && y <= 2;
-    if (!inZone) st.peekSince = 0;
-    else if (!st.peekSince || Math.hypot(x - st.peekAt[0], y - st.peekAt[1]) > 4) { st.peekSince = Date.now(); st.peekAt = [x, y]; }
+  if (st.tucked) {     // stay click-through; touching the active screen edge brings it out immediately
+    const edge = st.dockEdge || 'top';
+    const inZone = edge === 'bottom'
+      ? (Math.abs(x - window.innerWidth / 2) < 110 && y >= window.innerHeight - 10)
+      : edge === 'left'
+        ? (x <= 12 && y >= 0 && y <= 120)
+        : edge === 'right'
+          ? (x >= window.innerWidth - 12 && y >= 0 && y <= 120)
+          : (Math.abs(x - window.innerWidth / 2) < 110 && y <= 10);
+    if (!inZone) { st.peekSince = 0; clearTimeout(peekT); }
+    else if (!st.peekSince) {
+      st.peekSince = Date.now();
+      st.peekAt = [x, y];
+      clearTimeout(peekT);
+      peekT = setTimeout(() => { if (st.tucked && st.peekSince) render(); }, 30);
+    }
     return;
   }
   if (hoverNow()) render();
@@ -259,10 +341,40 @@ function evalHover(x, y) {
 }
 function hoverNow() {
   const x = st.cx, y = st.cy, r = island.getBoundingClientRect();
-  let inside = x >= r.left - 6 && x <= r.right + 6 && y >= r.top - 10 && y <= r.bottom + 8;
-  if (!inside && st.stackOpen) {      // the stack and the gap leading to it count as "on the island"
+  // Hysteresis cushion: wider tolerance once already hovered so slight mouse drift never snaps the pill shut.
+  const padX = st.hover ? 34 : 16;
+  const padB = st.hover ? 30 : 14;
+  // Also union with the expected landed pill rect so mid-animation untucking never drops hover.
+  const edge = st.dockEdge || 'top';
+  const targetW = Math.max(r.width, Number(island.dataset.w) || 84);
+  const pillH = st.iconSize === 'large' ? 42 : 36;
+  const cx = window.innerWidth / 2;
+  let inLanded = false;
+  let inLive = false;
+  if (edge === 'bottom') {
+    const landedTop = window.innerHeight - 8 - pillH;
+    inLive = x >= r.left - padX && x <= r.right + padX && y >= r.top - padB && y <= window.innerHeight;
+    inLanded = x >= cx - targetW / 2 - padX && x <= cx + targetW / 2 + padX && y >= landedTop - padB && y <= window.innerHeight;
+  } else if (edge === 'left') {
+    inLive = x >= 0 && x <= r.right + padX && y >= 0 && y <= r.bottom + padB;
+    inLanded = x >= 0 && x <= 8 + targetW + padX && y >= 0 && y <= 8 + pillH + padB;
+  } else if (edge === 'right') {
+    inLive = x >= r.left - padX && x <= window.innerWidth && y >= 0 && y <= r.bottom + padB;
+    inLanded = x >= window.innerWidth - 8 - targetW - padX && x <= window.innerWidth && y >= 0 && y <= 8 + pillH + padB;
+  } else {
+    const landedBottom = 8 + pillH;
+    inLive = x >= r.left - padX && x <= r.right + padX && y >= 0 && y <= r.bottom + padB;
+    inLanded = x >= cx - targetW / 2 - padX && x <= cx + targetW / 2 + padX && y >= 0 && y <= landedBottom + padB;
+  }
+  let inside = inLive || inLanded;
+  if (!inside && st.stackOpen) {      // the stack and the bridge corridor leading to it count as "on the island"
     const s = stackEl.getBoundingClientRect();
-    inside = x >= s.left - 4 && x <= s.right + 4 && y >= r.bottom && y <= s.bottom + 10;
+    const spX = st.hover ? 30 : 10, spB = st.hover ? 30 : 14;
+    const inStack = x >= s.left - spX && x <= s.right + spX && y >= (edge === 'bottom' ? s.top - spB : r.bottom) && y <= (edge === 'bottom' ? r.top : s.bottom + spB);
+    const inBridge = edge === 'bottom'
+      ? (y >= s.bottom - 12 && y <= window.innerHeight && x >= Math.min(r.left, s.left) - spX && x <= Math.max(r.right, s.right) + spX)
+      : (y >= 0 && y <= s.top + 12 && x >= Math.min(r.left, s.left) - spX && x <= Math.max(r.right, s.right) + spX);
+    inside = inStack || inBridge;
   }
   if (!inside && st.tbDragging) {
     const d = $('#pill-dock');
@@ -273,13 +385,20 @@ function hoverNow() {
   }
   if (!inside && st.ctxOpen) {
     const m = $('#ctx-menu'), sb = $('#ctx-sub');
-    if (m && m.classList.contains('on')) {
-      const mr = m.getBoundingClientRect();
+    const mOn = m && m.classList.contains('on'), sbOn = sb && sb.classList.contains('on');
+    let mr = null, sr = null;
+    if (mOn) {
+      mr = m.getBoundingClientRect();
       inside = x >= mr.left - 8 && x <= mr.right + 8 && y >= Math.min(r.bottom, mr.top - 8) && y <= mr.bottom + 8;
     }
-    if (!inside && sb && sb.classList.contains('on')) {
-      const sr = sb.getBoundingClientRect();
+    if (!inside && sbOn) {
+      sr = sb.getBoundingClientRect();
       inside = x >= sr.left - 10 && x <= sr.right + 10 && y >= sr.top - 8 && y <= sr.bottom + 8;
+    }
+    if (!inside && mr && sr) {
+      const gapL = Math.min(mr.right, sr.right) - 4, gapR = Math.max(mr.left, sr.left) + 4;
+      const gapT = Math.min(mr.top, sr.top) - 6, gapB = Math.max(mr.bottom, sr.bottom) + 6;
+      inside = x >= gapL && x <= gapR && y >= gapT && y <= gapB;
     }
   }
   if (!inside && sideN) { const s = side.getBoundingClientRect(); inside = x >= s.left - 8 && x <= s.right + 4 && y >= s.top - 6 && y <= s.bottom + 6; }
@@ -292,23 +411,35 @@ function hoverNow() {
   st.hover = inside;
   island.classList.toggle('hover', inside && !st.stackOpen && !st.typing && !st.ctxOpen);
   syncMouse();
-  if (inside) st.enteredAt = st.hoverAt = Date.now(); else st.leftAt = Date.now();
+  if (inside) st.enteredAt = st.hoverAt = Date.now();
+  else st.leftAt = Date.now();
   return true;
 }
 
 // Every press that Windows delivers to the island is announced here too. If the page's own event for it never
 // arrives (it has happened: the pill looked alive but ignored clicks), the click is carried out anyway.
-let lastDown = 0, lostClicks = 0;
+let lastDown = 0, lastCtxEv = 0, lostClicks = 0;
 document.addEventListener('pointerdown', () => { lastDown = performance.now(); }, true);
-window.qazi.onPress(({ x, y }) => {
+document.addEventListener('contextmenu', () => { lastCtxEv = performance.now(); }, true);
+window.qazi.onPress((p) => {
+  const { x, y } = toCss(p);
   const at = performance.now();
   setTimeout(() => {
-    if (Math.abs(lastDown - at) < 700 || st.dragOut || st.tbDragging) return;
+    if (Math.abs(lastDown - at) < 400 || st.dragOut || st.tbDragging) return;
     const el = document.elementFromPoint(x, y);
     window.qazi.lostClick(`#${++lostClicks} at ${Math.round(x)},${Math.round(y)} on ${el ? el.tagName + '#' + el.id : 'nothing'} view=${cur}`);
     const target = el && el.closest('button, .ctx-item, .row, [data-view="notif"], [data-view="vol"], [data-view="hud"], .hf, #side, #t-date, #i-power, input, select');
     if (target) { if (target.tagName === 'INPUT' || target.tagName === 'SELECT') target.focus(); else target.click(); }
-  }, 260);
+  }, 95);
+});
+window.qazi.onRPress((p) => {
+  const { x, y } = toCss(p);
+  const at = performance.now();
+  setTimeout(() => {
+    if (Math.abs(lastCtxEv - at) < 400 || st.dragOut || st.tbDragging) return;
+    const el = document.elementFromPoint(x, y);
+    if (el) el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 2 }));
+  }, 95);
 });
 window.qazi.onRelease(() => { setTimeout(() => { if (st.scrubbing) endScrub(true); }, 120); });   // a scrub whose mouse-up went elsewhere
 
@@ -440,8 +571,16 @@ let sideN = null, sideT = 0;
 const inUse = () => !st.tucked && (st.stackOpen || st.typing || !!st.manual || (st.hover && cur === 'tools'));
 function placeSide() {
   const w = island.clientWidth;
-  side.style.left = `calc(50% + ${w / 2 + 8}px)`;
-  side.style.maxWidth = Math.max(30, 390 - w / 2 - 14) + 'px';
+  const avail = 390 - w / 2 - 14;
+  if (avail < 110) {
+    side.classList.add('below');
+    side.style.left = '';
+    side.style.maxWidth = '240px';
+  } else {
+    side.classList.remove('below');
+    side.style.left = `calc(50% + ${w / 2 + 8}px)`;
+    side.style.maxWidth = avail + 'px';
+  }
 }
 function sideShow(n) {
   sideN = n;
@@ -856,16 +995,21 @@ function renderBranch(gid) {
 
 // ------------------------------------------------------------ universal right-click context menu
 const ctxMenu = $('#ctx-menu'), ctxSub = $('#ctx-sub');
+let ctxSubCloseT = 0;
+ctxSub.addEventListener('mouseenter', () => { clearTimeout(ctxSubCloseT); });
 function closeCtxSub() {
+  clearTimeout(ctxSubCloseT);
   ctxSub.classList.remove('on');
   ctxSub.textContent = '';
   $$('#ctx-menu .ctx-item.open').forEach((el) => el.classList.remove('open'));
 }
 function closeCtx() {
   if (!st.ctxOpen) return;
+  clearTimeout(ctxSubCloseT);
   st.ctxOpen = false; st.ctxView = null;
   ctxMenu.classList.remove('on'); ctxMenu.textContent = '';
   closeCtxSub();
+  window.qazi.setStackOpen(!!st.stackOpen);
   render();
 }
 function fillCtxList(container, items, isSub) {
@@ -885,22 +1029,33 @@ function fillCtxList(container, items, isSub) {
     b.querySelector('.ctx-lbl').textContent = it.label;
     if (it.key && !it.sub) b.querySelector('.ctx-k').textContent = it.key;
     if (it.sub && !isSub) {
-      const openSub = () => {
+      b._openSub = () => {
+        clearTimeout(ctxSubCloseT);
         $$('#ctx-menu .ctx-item.open').forEach((el) => el.classList.remove('open'));
         b.classList.add('open');
         fillCtxList(ctxSub, it.sub, true);
+        ctxSub.style.maxHeight = '';
         ctxSub.classList.add('on');
         const br = b.getBoundingClientRect(), mr = ctxMenu.getBoundingClientRect();
-        const sw = ctxSub.offsetWidth || 190, sh = ctxSub.offsetHeight || 160;
+        const maxSubH = Math.max(120, window.innerHeight - 16);
+        ctxSub.style.maxHeight = maxSubH + 'px';
+        const sw = ctxSub.offsetWidth || 190, sh = Math.min(ctxSub.scrollHeight + 10, maxSubH);
         let sx = mr.right + 4;
         if (sx + sw > window.innerWidth - 8) sx = Math.max(8, mr.left - sw - 4);
         const sy = clamp(br.top - 5, 8, Math.max(8, window.innerHeight - sh - 8));
         ctxSub.style.left = sx + 'px'; ctxSub.style.top = sy + 'px';
+        ctxSub.style.maxHeight = Math.max(120, window.innerHeight - sy - 8) + 'px';
+        ctxSub.scrollTop = 0;
       };
-      b.addEventListener('mouseenter', openSub);
-      b.addEventListener('click', (e) => { e.stopPropagation(); openSub(); });
+      b.addEventListener('mouseenter', b._openSub);
+      b.addEventListener('click', (e) => { e.stopPropagation(); b._openSub(); });
     } else {
-      if (!isSub) b.addEventListener('mouseenter', closeCtxSub);
+      if (!isSub) {
+        b.addEventListener('mouseenter', () => {
+          clearTimeout(ctxSubCloseT);
+          if (ctxSub.classList.contains('on')) ctxSubCloseT = setTimeout(closeCtxSub, 150);
+        });
+      }
       b.addEventListener('click', (e) => {
         e.stopPropagation();
         if (it.confirm && !b.classList.contains('sure')) { b.classList.add('sure'); b._armedAt = performance.now(); b.querySelector('.ctx-lbl').textContent = it.confirm; return; }
@@ -912,20 +1067,53 @@ function fillCtxList(container, items, isSub) {
     container.appendChild(b);
   }
 }
+document.addEventListener('keydown', (e) => {
+  if (!st.ctxOpen) return;
+  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeCtx(); return; }
+  const activeBox = ctxSub.classList.contains('on') ? ctxSub : ctxMenu;
+  const list = [...activeBox.querySelectorAll('.ctx-item:not(.dis)')];
+  if (!list.length) return;
+  const curIdx = list.findIndex((el) => el.classList.contains('kb-focus'));
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault(); e.stopPropagation();
+    const nextIdx = e.key === 'ArrowDown'
+      ? (curIdx < 0 ? 0 : (curIdx + 1) % list.length)
+      : (curIdx <= 0 ? list.length - 1 : curIdx - 1);
+    list.forEach((el) => el.classList.remove('kb-focus'));
+    list[nextIdx].classList.add('kb-focus');
+    list[nextIdx].scrollIntoView({ block: 'nearest' });
+  } else if (e.key === 'ArrowRight' && activeBox === ctxMenu && curIdx >= 0 && list[curIdx]._openSub) {
+    e.preventDefault(); e.stopPropagation();
+    list[curIdx]._openSub();
+    const firstSub = ctxSub.querySelector('.ctx-item:not(.dis)');
+    if (firstSub) firstSub.classList.add('kb-focus');
+  } else if (e.key === 'ArrowLeft' && activeBox === ctxSub) {
+    e.preventDefault(); e.stopPropagation();
+    closeCtxSub();
+  } else if (e.key === 'Enter' && curIdx >= 0) {
+    e.preventDefault(); e.stopPropagation();
+    list[curIdx].click();
+  }
+}, true);
 function openCtx(x, y, items, keepView) {
   if (!items || !items.length) return;
   closeCtxSub();
   fillCtxList(ctxMenu, items, false);
+  const maxMenuH = Math.max(120, window.innerHeight - 16);
+  ctxMenu.style.maxHeight = maxMenuH + 'px';
   ctxMenu.classList.add('on');
-  const mw = ctxMenu.offsetWidth || 200, mh = ctxMenu.offsetHeight || 200;
+  const mw = ctxMenu.offsetWidth || 200, mh = Math.min(ctxMenu.scrollHeight + 10, maxMenuH);
   const cx = clamp(x, 8, Math.max(8, window.innerWidth - mw - 8));
   const cy = clamp(y, 8, Math.max(8, window.innerHeight - mh - 8));
   ctxMenu.style.left = cx + 'px';
   ctxMenu.style.top = cy + 'px';
+  ctxMenu.style.maxHeight = Math.max(120, window.innerHeight - cy - 8) + 'px';
+  ctxMenu.scrollTop = 0;
   st.ctxOpen = true;
   st.ctxView = keepView || null;
   st.holdUntil = Date.now() + 900;
   st.hover = true;
+  window.qazi.setStackOpen(true);
   syncMouse(); render();
 }
 function hiddenSubItems() {
@@ -1168,6 +1356,8 @@ function buildContextMenu(target) {
   if (target.closest('#island')) {
     const items = [
       { icon: 'cmd', label: 'Command Bar', key: 'Ctrl+Alt+Space', tone: 'accent', run: () => openCmd() },
+      { icon: 'eye', label: 'Toggle Pill', key: 'Ctrl+Alt+Down', run: () => { if (st.stackOpen) setStack(false); st.manual = null; st.hover = !st.hover; if (st.hover) st.enteredAt = 0; else st.leftAt = Date.now(); syncMouse(); render(); } },
+      { icon: 'copy', label: 'Copy Latest OTP', key: 'Ctrl+Alt+O', run: () => copyLatestOtp() },
       { icon: 'pinshot', label: 'Pin Screenshot', key: 'Ctrl+Alt+P', run: () => window.qazi.action('pin') },
       { icon: 'qr', label: 'Scan QR Code', key: 'Ctrl+Alt+Q', run: () => window.qazi.action('qr') },
       { icon: 'scan', label: 'Grab Text (OCR)', key: 'Ctrl+Alt+T', run: () => window.qazi.action('ocr') },
@@ -1177,6 +1367,9 @@ function buildContextMenu(target) {
       { icon: 'drop', label: 'Theme', sub: themeSubItems() },
       { icon: 'eye', label: st.face === 'eyes' ? 'Resting pill: Eyes → Clock' : 'Resting pill: Clock → Eyes', run: () => window.qazi.setSetting('face', st.face === 'eyes' ? 'clock' : 'eyes') },
       ...toolbarPrefsItems(),
+      ...(st.dockEdge && (st.dockEdge !== 'top' || Math.abs((st.dockPos ?? 0.5) - 0.5) > 0.02)
+        ? [{ icon: 'reset', label: 'Reset Pill Position (Top Center)', run: () => window.qazi.dockReset() }]
+        : []),
       'sep',
       { icon: 'gear', label: 'Settings', run: () => { st.holdUntil = Date.now() + 5000; setStack(true, 'settings'); } },
     ];
@@ -1201,7 +1394,9 @@ document.addEventListener('pointerdown', (e) => {
   if (st.ctxOpen && !e.target.closest('#ctx-menu, #ctx-sub')) closeCtx();
 }, true);
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && st.ctxOpen) { e.preventDefault(); closeCtx(); }
+  if (e.key !== 'Escape') return;
+  if (st.ctxOpen) { e.preventDefault(); closeCtx(); return; }
+  if (st.stackOpen && !st.remOpen) { e.preventDefault(); setStack(false); st.manual = null; render(); }
 });
 
 // Anything that cannot be undone takes two clicks: the first one only arms the button and says so.
@@ -1388,6 +1583,7 @@ function setStack(open, kind) {
   st.stackOpen = open;
   if (open) st.stackKind = kind;
   stackEl.classList.toggle('open', open);
+  window.qazi.setStackOpen(open || !!st.ctxOpen);
   window.qazi.setMon(open && kind === 'mon');
   if (open && kind === 'speedo') loadLocations();
   if (open && kind === 'vault') window.qazi.vaultList().then(setVault);
@@ -2475,6 +2671,14 @@ function nudge(dir) {
 }
 $('#tm-minus').addEventListener('click', () => { nudge(-1); tick(); });
 $('#tm-plus').addEventListener('click', () => { nudge(1); tick(); });
+$('#tm-snooze').addEventListener('click', () => {
+  const base = timer.running ? Math.max(Date.now(), timer.endAt) : Date.now() + (timer.done ? 0 : timer.left);
+  timer.endAt = base + 5 * 60000;
+  timer.left = Math.max(0, timer.endAt - Date.now());
+  timer.running = true; timer.done = false;
+  tick(); render();
+  showHud('timer', 'Snoozed +5m', mmss(timer.left), 1600, 'amber');
+});
 $('#tm-start').addEventListener('click', () => {
   if (timer.running) { timer.left = Math.max(0, timer.endAt - Date.now()); timer.running = false; }
   else { if (timer.left <= 0) timer.left = 25 * 60000; timer.done = false; timer.endAt = Date.now() + timer.left; timer.running = true; }
@@ -2731,6 +2935,8 @@ function buildCmdList(raw) {
 
   // 8. Built-in quick actions
   const ACTIONS = [
+    { id: 'toggle', icon: 'eye', title: 'Toggle Pill', sub: 'Open or close toolbar (Ctrl+Alt+Down)', keys: 'toggle pill toolbar باز بسته پیل نوار', tag: 'Tool', noRestore: true, run: () => { st.manual = 'tools'; st.enteredAt = 0; st.hover = true; syncMouse(); render(); } },
+    { id: 'otp', icon: 'copy', title: 'Copy Latest OTP / 2FA Code', sub: 'Copies the newest verification code (Ctrl+Alt+O)', keys: 'otp 2fa code verify کد تایید پیامک', tag: 'OTP', tagCls: 'calc', noRestore: true, run: () => copyLatestOtp() },
     { id: 'pin', icon: 'pinshot', title: 'Pin Screenshot', sub: 'Float a screen region on top (Ctrl+Alt+P)', keys: 'pin screenshot پین اسکرین شات snipaste', tag: 'Tool', noRestore: true, run: () => window.qazi.action('pin') },
     { id: 'pinclip', icon: 'pinshot', title: 'Pin Clipboard Image', sub: 'Float the copied image on screen', keys: 'pin clip clipboard image پین عکس کلیپ', tag: 'Tool', noRestore: true, run: async () => { if (!(await window.qazi.pinClip())) showHud('pinshot', 'No image on clipboard', '', 2000, 'faded'); } },
     { id: 'qr', icon: 'qr', title: 'Scan QR Code', sub: 'Drag a box around a QR code (Ctrl+Alt+Q)', keys: 'qr scan barcode کیوآر اسکن کد', tag: 'Tool', noRestore: true, run: () => window.qazi.action('qr') },
@@ -2744,6 +2950,7 @@ function buildCmdList(raw) {
     { id: 'clips', icon: 'clipboard', title: 'Clipboard History', sub: 'Recent text & images', keys: 'clipboard history clips کلیپ بورد کپی', tag: 'Tool', noRestore: true, run: () => { st.holdUntil = Date.now() + 5000; setStack(true, 'clips'); } },
     { id: 'notes', icon: 'jot', title: 'Quick Notes', sub: 'Notes & reminders', keys: 'notes یادداشت', tag: 'Tool', noRestore: true, run: () => { st.holdUntil = Date.now() + 5000; setStack(true, 'notes'); } },
     { id: 'toolbar', icon: 'branch', title: 'Customize Toolbar', sub: 'Drag & drop icons, branches and hidden items', keys: 'toolbar customize branch folder icons نوار ابزار شاخه کاستوم آیکون', tag: 'Prefs', noRestore: true, run: () => { setTab = 'toolbar'; st.holdUntil = Date.now() + 8000; setStack(true, 'settings'); } },
+    { id: 'monmode', icon: 'eye', title: st.monitor === 'cursor' ? 'Monitor: Follow Cursor → Primary' : 'Monitor: Primary → Follow Cursor', sub: 'Multi-monitor placement for the pill', keys: 'monitor screen display primary cursor مانیتور صفحه نمایشگر', tag: 'Prefs', noRestore: true, run: () => { const next = st.monitor === 'cursor' ? 'primary' : 'cursor'; window.qazi.setSetting('monitor', next); showHud('eye', 'Monitor', next === 'cursor' ? 'Follow cursor' : 'Primary display', 1800, 'pop'); } },
     { id: 'settings', icon: 'gear', title: 'Settings', sub: 'Themes, alerts, shortcuts & toolbar', keys: 'settings preferences تنظیمات', tag: 'Prefs', noRestore: true, run: () => { st.holdUntil = Date.now() + 5000; setStack(true, 'settings'); } },
     { id: 'lock', icon: 'lock', title: 'Lock PC', sub: 'Lock Windows screen now', keys: 'lock screen قفل سیستم', tag: 'Power', tagCls: 'pwr', noRestore: true, run: () => window.qazi.powerNow('lock') },
     { id: 'sleepnow', icon: 'moon', title: 'Sleep PC Now', sub: 'Put computer to sleep immediately', keys: 'sleep suspend خواب الان', tag: 'Power', tagCls: 'pwr', noRestore: true, run: () => window.qazi.powerNow('sleep') },
@@ -2763,6 +2970,23 @@ function buildCmdList(raw) {
     }
   }
 
+  // 8b. Quick theme & eye style switching (searchable in English & Persian)
+  if (words.length) {
+    for (const id of ALL_SKINS) {
+      const name = themeName(id);
+      const hay = `theme skin تم پوسته ${id} ${name}`.toLowerCase();
+      if (words.every((w) => hay.includes(w))) {
+        push({ icon: st.skin === id ? 'check' : 'drop', title: `Theme: ${name}`, sub: st.skin === id ? 'Active theme' : 'Switch resting pill theme', tag: 'Theme', run: () => { window.qazi.setSetting('skin', id); showHud('drop', 'Theme', name, 1400, 'pop'); } });
+      }
+    }
+    for (const [id, name] of EYES) {
+      const hay = `eye eyes style چشم استایل ${id} ${name}`.toLowerCase();
+      if (words.every((w) => hay.includes(w))) {
+        push({ icon: st.eyes === id && st.face === 'eyes' ? 'check' : 'eye', title: `Eyes: ${name}`, sub: 'Switch resting eye style', tag: 'Eyes', run: () => { window.qazi.setSetting('eyes', id); if (st.face !== 'eyes') window.qazi.setSetting('face', 'eyes'); showHud('eye', 'Eyes', name, 1400, 'pop'); } });
+      }
+    }
+  }
+
   // 9. Unified search across Notes, Clips, Vault when query >= 2 chars
   if (ql.length >= 2) {
     for (const n of st.notes) {
@@ -2773,8 +2997,12 @@ function buildCmdList(raw) {
     }
     for (const c of st.clips) {
       if (out.length >= 16) break;
-      if (c.kind === 'text' && C.faDigits(c.preview).toLowerCase().includes(ql)) {
-        push({ icon: 'clipboard', title: c.preview, sub: 'Copy from history', tag: 'Clip', run: () => { window.qazi.clipCopy(c.id); flash('Copied — paste with Ctrl+V'); } });
+      const isClipQ = /^(clip|کلیپ|history|کپی)/i.test(ql);
+      if (c.kind === 'text' && (isClipQ || C.faDigits(c.preview).toLowerCase().includes(ql))) {
+        push({ icon: c.pinned ? 'pin' : 'clipboard', title: c.preview, sub: (c.pinned ? 'Pinned · ' : '') + 'Copy from history', tag: 'Clip', run: () => { window.qazi.clipCopy(c.id); flash('Copied — paste with Ctrl+V'); } });
+        if (isClipQ && out.length < 16) {
+          push({ icon: c.pinned ? 'pin' : 'pinned', title: (c.pinned ? 'Unpin: ' : 'Pin: ') + c.preview, sub: 'Toggle pin in clipboard history', tag: 'Pin', run: () => { window.qazi.clipPin(c.id); flash(c.pinned ? 'Unpinned' : 'Pinned'); } });
+        }
       }
     }
     for (const v of (st.vault.items || [])) {
@@ -3046,6 +3274,18 @@ function renderNotes() {
       chip.title = (n.fired ? 'Reminded · ' : 'Click to reschedule · ') + `${sd} ${C.SHAMSI_FA[sm - 1]} ${sy} · ${qd} ${C.QAMARI_FA[qm - 1]} ${qy} · ${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
       chip.addEventListener('click', (e) => { e.stopPropagation(); st.remEdit = n; st.remOpen = true; renderStack(); });
       row.appendChild(chip);
+      for (const mins of [5, 15]) {
+        const sn = document.createElement('button'); sn.className = 'snooze-btn'; sn.textContent = `+${mins}m`;
+        sn.title = `Snooze reminder by ${mins} minutes`;
+        sn.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          const base = n.remind && n.remind > Date.now() && !n.fired ? n.remind : Date.now();
+          const next = base + mins * 60000;
+          setNotes(await window.qazi.noteSave(n.id, n.text, next));
+          showHud('bell', `Snoozed +${mins}m`, fmtWhen(next), 1800, 'amber');
+        });
+        row.appendChild(sn);
+      }
     } else {
       const cb = document.createElement('button'); cb.className = 'act'; cb.title = 'Set Shamsi / Qamari reminder'; cb.innerHTML = svg('cal');
       cb.addEventListener('click', (e) => { e.stopPropagation(); st.remEdit = n; st.remOpen = true; renderStack(); });
@@ -3720,13 +3960,14 @@ function renderPower() {
 const SETTINGS = {
   autoStart: ['toggle', 'Start with Windows'],
   autoUpdate: ['toggle', 'Update automatically', 'Installs when you step away'],
-  noteHotkey: ['toggle', 'Keyboard shortcuts', 'Ctrl+Alt + Space / N / T / P / Q'],
+  noteHotkey: ['toggle', 'Keyboard shortcuts', 'Ctrl+Alt + Down / Space / N / T / P / Q / O'],
   tour: ['button', 'What Peeky can do', '', 'Show me'],
   iconSize: ['seg', 'Icon size', '', [['normal', 'Normal'], ['large', 'Large']]],
   musicReact: ['toggle', 'Theme moves with music', 'The animated themes'],
   visuals: ['toggle', 'Night sky with music', 'On the black theme'],
   calendar: ['seg', 'Date', '', [['gregorian', 'Greg.'], ['shamsi', 'Shamsi'], ['shamsi-fa', 'شمسی'], ['qamari', 'قمری'], ['both', 'Both']]],
   autoHide: ['toggle', 'Hide over windows', 'Tucks away while a window is underneath'],
+  monitor: ['seg', 'Display', 'Keep on primary screen or follow the cursor', [['primary', 'Primary'], ['cursor', 'Follow cursor']]],
   hideVideo: ['toggle', 'Stay out of videos', 'No player or alerts over a film or game'],
   smallPlayer: ['toggle', 'Small player while music plays', 'Cover and waves; hover for the controls'],
   notifSeconds: ['step', 'A notification stays for', '', 2, 10, 's'],
@@ -3746,7 +3987,7 @@ const SETTINGS_TABS = [
   ['general', 'gear', 'General', ['autoStart', 'autoUpdate', 'noteHotkey', 'tour']],
   ['toolbar', 'branch', 'Toolbar', []],
   ['look', 'drop', 'Look', ['iconSize', 'musicReact', 'visuals', 'calendar']],      // under "More"; themes and eyes are cards
-  ['pill', 'eye', 'Behaviour', ['autoHide', 'hideVideo', 'smallPlayer', 'notifSeconds', 'dnd']],
+  ['pill', 'eye', 'Behaviour', ['autoHide', 'monitor', 'hideVideo', 'smallPlayer', 'notifSeconds', 'dnd']],
   ['alerts', 'bell', 'Alerts', ['otpDetect', 'deviceAlerts', 'downloadAlerts', 'netAlerts', 'sensorDot', 'copyPreview']],
   ['tools', 'tray', 'Tools', ['shelf', 'clipHistory', 'smartCopy', 'beamDir']],
 ];
@@ -4165,8 +4406,49 @@ window.qazi.onOpen((what) => {
   st.holdUntil = Date.now() + 9000; st.revealUntil = Date.now() + 9000;
   setStack(true, what === 'settings' ? 'settings' : st.stackKind);
 });
+function copyLatestOtp() {
+  const hit = (st.notif && st.notif.otp) || (sideN && sideN.otp) || (st.history.find((h) => h && h.otp) || {}).otp || '';
+  if (hit) { copyOtpCode(hit); return true; }
+  showHud('copy', 'No recent OTP code', 'Waiting for a 2FA alert', 2000, 'faded');
+  return false;
+}
 window.qazi.onHotkey((what) => {
-  if (what === 'cmd') {
+  if (what === 'escape') {
+    if (st.ctxOpen) { closeCtx(); return; }
+    if (st.stackOpen && !st.remOpen) { setStack(false); st.holdUntil = 0; render(); return; }
+    if (cur === 'tools' || st.manual || st.hover) {
+      st.manual = null; st.holdUntil = 0; st.revealUntil = 0;
+      st.hover = false; st.leftAt = Date.now() - 2000;
+      island.classList.remove('hover');
+      syncMouse(); render();
+      return;
+    }
+    if (!st.tucked) {
+      st.forceTuck = true;
+      st.manual = null; st.holdUntil = 0; st.revealUntil = 0; st.stickUntil = 0;
+      st.hover = false; st.leftAt = Date.now() - 2000;
+      island.classList.remove('hover');
+      syncMouse(); render();
+    }
+    return;
+  }
+  if (what === 'otp') { copyLatestOtp(); return; }
+  if (what === 'toggle') {
+    if (!st.tucked && (cur === 'tools' || st.stackOpen || st.manual === 'tools')) {
+      setStack(false);
+      st.manual = null; st.holdUntil = 0; st.revealUntil = 0;
+      st.hover = false; st.leftAt = Date.now() - 2000;
+      island.classList.remove('hover');
+      syncMouse(); render();
+    } else {
+      const now = Date.now();
+      st.holdUntil = now + 5000; st.revealUntil = now + 5000;
+      st.forceTuck = false;
+      st.manual = 'tools'; st.enteredAt = 0; st.tucked = false;
+      island.classList.remove('tucked'); document.body.classList.remove('tucked'); glow.classList.remove('off');
+      syncMouse(); render();
+    }
+  } else if (what === 'cmd') {
     if (st.cmdMode) closeCmd(true);
     else { st.holdUntil = Date.now() + 1500; openCmd(); }
   } else if (what === 'note' && !st.typing) {
@@ -4197,7 +4479,8 @@ const blink = () => emote('blink', 130);
   setTimeout(faceLoop, 1700 + Math.random() * 3600);
 })();
 // the eyes follow the cursor a little when it comes near
-window.qazi.onCursor(({ x, y }) => {
+window.qazi.onCursor((p) => {
+  const { x, y } = toCss(p);
   const dx = x - window.innerWidth / 2, dy = y - 26, d = Math.hypot(dx, dy);
   const k = d < 420 && d > 1 ? Math.min(1, d / 120) : 0;
   face.style.setProperty('--lx', (k ? dx / d * 2.4 * k : 0).toFixed(2) + 'px');
@@ -4209,6 +4492,8 @@ let hinted = false, toured = false;
 const applySettings = (s) => {
   if (!s) return;
   st.autoHide = s.autoHide !== false;
+  st.monitor = s.monitor === 'cursor' ? 'cursor' : 'primary';
+  applyDockEdge(s.dockEdge || 'top', typeof s.dockPos === 'number' ? s.dockPos : 0.5);
   st.hideVideo = s.hideVideo !== false;
   st.notifMs = clamp(Number(s.notifSeconds) || 4, 2, 15) * 1000;
   st.deviceAlerts = s.deviceAlerts !== false;
@@ -4381,6 +4666,6 @@ window.qazi.powerStatus().then(applyPower);
 window.qazi.pinsCount().then((n) => { st.pinsCount = Number(n) || 0; });
 document.body.classList.add('icons-lg');
 renderToolbar();
-paintVol(); tick(); updateBadge(); paintStatus(); render();
+paintVol(); tick(); updateBadge(); paintStatus(); render(); syncHitbox();
 window.__qazi = { st, timer, showNotif, onNotif, onMedia, render, setStack, showHud, setShelf, quickNote, parseReminder, guessSite, emote, ask, tick, smart, calc, jalaliToGregorian, openCmd, renderToolbar, applyPower, levels, fake: (v) => { st.fakeLevels = v; } };   // debug hooks
 })();

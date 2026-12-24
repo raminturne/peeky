@@ -11,11 +11,15 @@ const dropWait = new Map();
 listen('drop-paths', (e) => { const done = dropWait.get(e.payload.token); if (done) { dropWait.delete(e.payload.token); done(e.payload.paths || []); } });
 
 window.qazi = {
-  onCursor: on('cursor'), onHelper: on('helper'), onSettings: on('settings'), onClip: on('clip'), onDownload: on('download'),
+  onCursor: on('cursor'), onHelper: on('helper'), onSettings: on('settings'), onClip: on('clip'), onDownload: on('download'), onDockEdge: on('dock-edge'),
   onShelf: on('shelf'), onShelfDragging: on('shelf-dragging'), onClips: on('clips'), onLevels: on('levels'),
-  onPress: on('press'), onRelease: on('release'), onOpen: on('open'), onHotkey: on('hotkey'), onNotes: on('notes'), onVault: on('vault'), onOcr: on('ocr'), onOcrRead: on('ocr-read'), onQr: on('qr'), onPinMsg: on('pin-msg'), onPins: on('pins'), onPower: on('power'), onPowerWarn: on('power-warn'), onSpeedo: on('speedo'), onBeam: on('beam'), onMon: on('mon'), onDownloading: on('downloading'),
+  onPress: on('press'), onRPress: on('rpress'), onRelease: on('release'), onOpen: on('open'), onHotkey: on('hotkey'), onNotes: on('notes'), onVault: on('vault'), onOcr: on('ocr'), onOcrRead: on('ocr-read'), onQr: on('qr'), onPinMsg: on('pin-msg'), onPins: on('pins'), onPower: on('power'), onPowerWarn: on('power-warn'), onSpeedo: on('speedo'), onBeam: on('beam'), onMon: on('mon'), onDownloading: on('downloading'),
 
   setInteractive: (v) => quiet(invoke('set_interactive', { on: !!v })),
+  setHitbox: (l, t, r, b, vw, vh) => quiet(invoke('set_hitbox', { l: Math.round(l), t: Math.round(t), r: Math.round(r), b: Math.round(b), vw: Math.round(vw || window.innerWidth), vh: Math.round(vh || window.innerHeight) })),
+  setStackOpen: (v) => quiet(invoke('set_stack_open', { open: !!v })),
+  dockDragStart: () => quiet(invoke('dock_drag_start')),
+  dockReset: () => quiet(invoke('dock_reset')),
   setTyping: (v, restore) => invoke('set_typing', { on: !!v, restore: !!restore }).catch(() => ({})),
   lostClick: (info) => quiet(invoke('lost_click', { info: String(info) })),
 
