@@ -21,7 +21,11 @@ catches your notifications & 2FA codes, remembers what you copied, holds your fi
 
 [فارسی](#فارسی)
 
-<img src="docs/hero.jpg" width="860" alt="Peeky resting at the top of the desktop">
+<img src="docs/1-music.png" width="860" alt="Look what's playing: the pill shows the cover, the controls and a theme that moves with the music">
+
+<img src="docs/2-reply.png" width="428" alt="Took a message: a notification drops out of the pill as a card with a Reply button"> <img src="docs/3-phone.png" width="428" alt="Scoot files to your phone: the phone card with its QR code">
+
+<img src="docs/4-record.png" width="428" alt="Smooth screen recording: the recorder with its microphone menu"> <img src="docs/5-look.png" width="428" alt="Choose its mood: the page with fifteen themes">
 
 </div>
 
@@ -31,7 +35,12 @@ catches your notifications & 2FA codes, remembers what you copied, holds your fi
 - **Themes that move, or stay still.** Liquid skins that drift at rest and flood with colour on the beat (or stay calm, if you switch that off). In **Venom** the pill turns to black goo; in **Snow** a frosted snow ridge sits along the top edge with gentle falling snow that disappears when hidden. Prefer quiet? Graphite, Paper, Sand, Smoke, Hairline and Midnight are minimal ones, two of them light.
 - **Eyes you pick.** The resting pill looks at you with classic, dot, line, robot, pixel, googly, cat or visor eyes, or just shows the time. Themes and eyes are chosen from small live previews in Settings.
 - **Notifications & one-click OTP / 2FA.** Incoming verification codes are detected automatically and get a one-click copy chip right on the pill. While you are using the pill, alerts wait beside it instead of taking it over.
+- **Alerts your way.** Three looks (a line, a drop that falls out of the pill and opens into a card, or just a glance), six sounds that are off until you pick one, and a rule for each app: silent, its own sound, or not at all. Mute everything for a while from the bell, or type `mute 45m`; login codes and your own timers still come through.
+- **Answer from the pill.** Apps whose Windows notifications carry a reply box (Telegram does) can be answered without opening them.
+- **Wrong keyboard language (`Ctrl+Alt+K`).** Typed `sghl` instead of «سلام»? One shortcut puts the selected text, or the line, right and switches the keyboard.
+- **Microphone switch (`Ctrl+Alt+M`).** Mutes the microphone for every program at once, and the pill shows a red sign for as long as it is off.
 - **Pin Screenshot (`Ctrl+Alt+P`).** Drag a box around any region of your screen to float it always-on-top like Snipaste — scroll to zoom, `Ctrl+scroll` for opacity, right-click for copy / OCR / QR / save.
+- **Screen recorder (Windows).** The whole screen at 60 frames a second, with the computer's sound and the microphone each on or off, also while it runs. Both switches show what they hear; right-click one to choose the device. Pause, go on, stop: all from the pill, which is never in the video, and neither are its notifications. The video goes to a folder of your choice and, if you like, waits on the pill to be dragged out.
 - **Offline QR Scanner (`Ctrl+Alt+Q`).** Drag a box around any QR code on screen to decode links, text, or Wi-Fi credentials completely offline.
 - **Mini Command Bar (`Ctrl+Alt+Space`).** Quick launcher, live calculator, Gregorian / Shamsi / Qamari date converter, shutdown timer commands, and instant search across notes, passwords, and clipboard.
 - **Shutdown / Sleep / Restart Timer.** Schedule system shutdown, restart, or sleep with a live countdown right on the pill and a 60-second cancel warning.
@@ -40,6 +49,7 @@ catches your notifications & 2FA codes, remembers what you copied, holds your fi
 - **To your phone and back.** Click the phone button and scan the code: the phone gets a page (nothing to install) to take files from the shelf, send files and photos back, and pass text either way. Same Wi-Fi only; the link carries a random key and lasts until the phone leaves.
 - **Smart copy.** A copied link can be opened, a sum gets its answer, a date its twin in the other calendar (Gregorian ⇄ Shamsi), a colour its swatch.
 - **File shelf.** Drop files on the pill; up to five sit there side by side until you drag them out again.
+- **Work on held files.** Make pictures smaller than 200 KB, 500 KB or 1 MB for upload forms, turn them into JPG, PNG or one PDF, or zip anything. The originals stay as they are.
 - **Timer.** Stays in sight while it runs, even over a fullscreen app.
 - **System at a glance.** Processor, memory, system drive, network speed, and graphics load and heat (NVIDIA), measured only while you look.
 - **Settings inside the island.** One panel with sections. No extra windows.
@@ -62,9 +72,9 @@ And also:
 
 ## Privacy
 
-Peeky makes no network requests except checking this repository for a new release (which can be switched off).
+Peeky makes no network requests except checking this repository for a new release (which can be switched off) and fetching a picture you drag onto it from a web page.
 While the phone card is open (and until the phone leaves) it runs a small server on your own network for that phone; it is reachable only with the random key in the code and never from the internet.
-Notifications, clipboard contents, notes and passwords stay on your computer.
+Notifications, clipboard contents, notes, passwords and recordings stay on your computer. The whole story is in the [privacy policy](PRIVACY.md).
 
 ## Build it yourself
 
@@ -97,7 +107,13 @@ Every push is built for **Windows**, **macOS (Universal)**, and **Linux** by [Gi
 ### امکانات
 
 - **تشخیص و کپی یک‌کلیکی کد تأیید (OTP / 2FA):** کدهای ورود را در نوتیفیکیشن‌ها تشخیص می‌دهد و دکمهٔ کپی سریع مستقیم روی جزیره نشان می‌دهد.
+- **اعلان به سلیقهٔ خودت:** سه ظاهر (یک خط، قطره‌ای که کارت می‌شود، یا فقط یک نگاه)، شش صدا که تا انتخاب نکنی خاموش‌اند، و تنظیم جدا برای هر برنامه. با `mute 45m` هم می‌شود همه را برای مدتی خاموش کرد.
+- **جواب دادن از روی جزیره:** به پیام برنامه‌هایی مثل تلگرام، بدون باز کردنشان.
+- **تصحیح زبان کیبورد (`Ctrl+Alt+K`):** «sghl» با یک میان‌بر «سلام» می‌شود.
+- **قطع میکروفون (`Ctrl+Alt+M`):** برای همهٔ برنامه‌ها با هم، با نشان قرمز روی جزیره.
+- **کار روی فایل‌ها:** کم‌حجم کردن عکس (زیر ۲۰۰ کیلوبایت)، تبدیل به JPG، PNG یا PDF و زیپ کردن.
 - **پین اسکرین‌شات (`Ctrl+Alt+P`):** مثل Snipaste هر بخش صفحه را با کادر کشیدن روی همه پنجره‌ها سنجاق کن (اسکرول برای زوم، `Ctrl+اسکرول` برای شفافیت).
+- **ضبط صفحه (ویندوز):** کل صفحه با ۶۰ فریم، با صدای سیستم و میکروفون یا بی‌صدا. با کلیک راست روی هرکدام، دستگاهش را انتخاب کن. مکث و توقف از روی جزیره؛ خود جزیره و اعلان‌هایش در ویدیو نمی‌افتند. پوشهٔ ذخیره هم دست خودت است.
 - **اسکن آفلاین QR Code (`Ctrl+Alt+Q`):** با کادر کشیدن دور هر QR روی صفحه، لینک، متن یا رمز وای‌فای را آفلاین بخوان و کپی کن.
 - **نوار فرمان سریع (`Ctrl+Alt+Space`):** ماشین‌حساب، تبدیل تاریخ شمسی/قمری/میلادی، تایمر خاموشی و جستجوی فوری در یادداشت‌ها، رمزها و کلیپ‌بورد.
 - **تایمر خاموش کردن سیستم:** زمان‌بندی خاموشی، ری‌استارت یا اسلیپ با شمارش معکوس زنده روی جزیره و هشدار لغو در ۶۰ ثانیه پایانی.
@@ -116,7 +132,7 @@ Every push is built for **Windows**, **macOS (Universal)**, and **Linux** by [Gi
 
 ### حریم خصوصی
 
-Peeky هیچ درخواست اینترنتی‌ای نمی‌فرستد، به‌جز بررسی همین مخزن برای نسخهٔ جدید (که می‌شود خاموشش کرد).
-نوتیفیکیشن‌ها، کلیپ‌بورد، یادداشت‌ها و رمزها روی سیستم خودت می‌مانند.
+Peeky هیچ درخواست اینترنتی‌ای نمی‌فرستد، به‌جز بررسی همین مخزن برای نسخهٔ جدید (که می‌شود خاموشش کرد) و گرفتن عکسی که از یک صفحهٔ وب رویش می‌کشی.
+نوتیفیکیشن‌ها، کلیپ‌بورد، یادداشت‌ها، رمزها و ویدیوها روی سیستم خودت می‌مانند. متن کامل در [سیاست حریم خصوصی](PRIVACY.md) است.
 
 </div>
