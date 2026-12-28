@@ -39,6 +39,8 @@ pub fn start() {
         let mut t_vol = Instant::now() - Duration::from_secs(5);
         let mut t_net = Instant::now() - Duration::from_secs(10);
         let mut t_clip = Instant::now();
+        let mut t_mic = Instant::now() - Duration::from_secs(10);
+        let mut last_mic = None;
 
         loop {
             while let Ok(c) = rx.try_recv() {
@@ -83,6 +85,14 @@ pub fn start() {
                         last_vol = key;
                         sys::helper(json!({ "t": "vol", "level": level, "mute": mute }));
                     }
+                }
+            }
+            if now.duration_since(t_mic) >= Duration::from_secs(3) {
+                t_mic = now;
+                let m = audio::mic_muted();
+                if last_mic != Some(m) {
+                    last_mic = Some(m);
+                    sys::helper(json!({ "t": "mic", "has": m.is_some(), "mute": m == Some(true) }));
                 }
             }
             if now.duration_since(t_clip) >= Duration::from_millis(750) {

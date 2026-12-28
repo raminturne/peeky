@@ -128,6 +128,54 @@ pub fn clear_if_unchanged(seq: u32) {
         }
     }
 }
+// ---- borrowing the clipboard for a moment (see layout.rs): everything on it is kept and put back
+pub fn keep() -> Vec<(u32, Vec<u8>)> {
+    let mut out = Vec::new();
+    let Some(_c) = Clipboard::open() else { return out };
+    unsafe {
+        let skip = [RegisterClipboardFormatW(w!("DataObject")), RegisterClipboardFormatW(w!("Ole Private Data"))];
+        let mut fmt = EnumClipboardFormats(0);
+        while fmt != 0 {
+            // bitmaps, palettes and metafiles are handles, not memory; Windows rebuilds them from the formats kept here
+            let handle = matches!(fmt, 2 | 3 | 9 | 14 | 0x80..=0x8E | 0x200..=0x3FF);
+            if !handle && !skip.contains(&fmt) {
+                if let Some(b) = get_bytes(fmt) {
+                    out.push((fmt, b));
+                }
+            }
+            fmt = EnumClipboardFormats(fmt);
+        }
+    }
+    out
+}
+pub fn give_back(kept: Vec<(u32, Vec<u8>)>) {
+    QUIET_UNTIL.store(sys::now_ms() + 1500, SeqCst);
+    let Some(_c) = Clipboard::open() else { return };
+    unsafe {
+        let _ = EmptyClipboard();
+        for (fmt, b) in kept {
+            set_bytes(fmt, &b);
+        }
+    }
+}
+/// Empties the clipboard and returns its number, so that the next copy can be noticed.
+pub fn blank() -> Option<u32> {
+    QUIET_UNTIL.store(sys::now_ms() + 2500, SeqCst);
+    {
+        let _c = Clipboard::open()?;
+        unsafe {
+            let _ = EmptyClipboard();
+        }
+    }
+    Some(sequence())
+}
+pub fn read_text() -> Option<String> {
+    let _c = Clipboard::open()?;
+    if !has(CF_UNICODETEXT) {
+        return None;
+    }
+    unsafe { get_bytes(CF_UNICODETEXT) }.map(|b| sys::from_wide(&b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>()))
+}
 pub fn sequence() -> u32 {
     unsafe { GetClipboardSequenceNumber() }
 }

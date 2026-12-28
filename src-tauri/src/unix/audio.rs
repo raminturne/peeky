@@ -102,6 +102,54 @@ pub fn toggle_mute() {
     let _ = Command::new("pactl").args(["set-sink-mute", "@DEFAULT_SINK@", "toggle"]).spawn();
 }
 
+// ---- the microphone
+#[cfg(target_os = "macos")]
+static MIC_WAS: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(75);
+#[cfg(target_os = "macos")]
+pub fn mic_muted() -> Option<bool> {
+    let out = sys::cmd_out("osascript", &["-e", "input volume of (get volume settings)"])?;
+    out.trim().parse::<i32>().ok().map(|v| {
+        if v > 0 {
+            MIC_WAS.store(v, SeqCst);
+        }
+        v == 0
+    })
+}
+#[cfg(target_os = "macos")]
+pub fn set_mic(mute: bool) -> Option<bool> {
+    let _ = mic_muted(); // remembers the level to come back to
+    let v = if mute { 0 } else { MIC_WAS.load(SeqCst) };
+    let _ = Command::new("osascript").args(["-e", &format!("set volume input volume {v}")]).status();
+    mic_muted()
+}
+#[cfg(not(target_os = "macos"))]
+pub fn mic_muted() -> Option<bool> {
+    if let Some(out) = sys::cmd_out("wpctl", &["get-volume", "@DEFAULT_AUDIO_SOURCE@"]) {
+        if out.contains("Volume") {
+            return Some(out.contains("MUTED"));
+        }
+    }
+    sys::cmd_out("pactl", &["get-source-mute", "@DEFAULT_SOURCE@"]).map(|s| s.to_ascii_lowercase().contains("yes"))
+}
+#[cfg(not(target_os = "macos"))]
+pub fn set_mic(mute: bool) -> Option<bool> {
+    let v = if mute { "1" } else { "0" };
+    let ok = Command::new("wpctl").args(["set-mute", "@DEFAULT_AUDIO_SOURCE@", v]).status().map(|s| s.success()).unwrap_or(false);
+    if !ok {
+        let _ = Command::new("pactl").args(["set-source-mute", "@DEFAULT_SOURCE@", v]).status();
+    }
+    mic_muted()
+}
+static MIC_OURS: AtomicBool = AtomicBool::new(false);
+pub fn mic_by_us(mute: bool) {
+    MIC_OURS.store(mute, SeqCst);
+}
+pub fn release_mic() {
+    if MIC_OURS.load(SeqCst) {
+        set_mic(false);
+    }
+}
+
 pub fn start_viz() {
     std::thread::spawn(|| {
         let mut t = 0.0f32;

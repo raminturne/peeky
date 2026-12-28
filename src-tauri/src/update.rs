@@ -13,7 +13,7 @@ use windows::Win32::System::Com::Urlmon::URLDownloadToFileW;
 use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 
-use crate::{settings, sys};
+use crate::{pkg, settings, sys};
 
 const BASE: &str = "https://github.com/raminturne/peeky/releases/latest/download";
 /// The public half of the release-signing key (Ed25519). The private half lives only in the repository's secrets.
@@ -44,8 +44,11 @@ fn signed(file: &PathBuf, sig_file: &PathBuf) -> bool {
     let (Ok(pk), Ok(sig)) = (ed25519_compact::PublicKey::from_slice(&KEY), ed25519_compact::Signature::from_slice(&sig)) else { return false };
     pk.verify(&data, &sig).is_ok()
 }
-/// "none" | "ready 2.2.0" | "failed: why"
+/// "none" | "ready 2.2.0" | "failed: why" | "store" (the Microsoft Store edition: the Store does all this)
 pub fn check() -> String {
+    if pkg::on() {
+        return "store".into();
+    }
     if let Some((v, _)) = READY.lock().unwrap().as_ref() {
         return format!("ready {v}");
     }
@@ -71,6 +74,9 @@ pub fn check() -> String {
 /// Runs the downloaded installer quietly; it closes this copy, replaces it and starts the new one.
 /// It is started through cmd's "start", so it is not this app's child and outlives the app it closes.
 pub fn install() -> bool {
+    if crate::rec::active() {
+        return false; // it would end a recording
+    }
     let Some((v, setup)) = READY.lock().unwrap().clone() else { return false };
     if !signed(&setup, &dir().join("Peeky-Setup.exe.sig")) {
         return false; // the file changed since it was checked
@@ -120,6 +126,9 @@ pub fn start() {
         let began = sys::now_ms();
         std::thread::sleep(Duration::from_secs(6)); // the page is listening by now
         announce();
+        if pkg::on() {
+            return;
+        }
         std::thread::sleep(Duration::from_secs(39));
         let mut next_check = 0u64;
         loop {

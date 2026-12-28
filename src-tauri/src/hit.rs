@@ -177,18 +177,21 @@ pub fn start() {
     });
 }
 
-/// Global shortcuts: Ctrl+Alt+N (note), Ctrl+Alt+T (OCR), Ctrl+Alt+Space (command bar), Ctrl+Alt+P (pin), Ctrl+Alt+Q (QR).
+/// Global shortcuts: Ctrl+Alt+N (note), Ctrl+Alt+T (OCR), Ctrl+Alt+Space (command bar), Ctrl+Alt+P (pin), Ctrl+Alt+Q (QR),
+/// Ctrl+Alt+K (wrong keyboard language), Ctrl+Alt+M (microphone).
 pub static HOTKEY_WANTED: AtomicBool = AtomicBool::new(true);
 pub fn start_hotkey() {
     std::thread::spawn(|| unsafe {
-        const KEYS: [(i32, u32, &str); 5] = [
+        const KEYS: [(i32, u32, &str); 7] = [
             (1, 'N' as u32, "Ctrl+Alt+N (quick note)"),
             (2, 'T' as u32, "Ctrl+Alt+T (text grab)"),
             (3, VK_SPACE.0 as u32, "Ctrl+Alt+Space (command bar)"),
             (4, 'P' as u32, "Ctrl+Alt+P (pin screenshot)"),
             (5, 'Q' as u32, "Ctrl+Alt+Q (QR scan)"),
+            (6, 'K' as u32, "Ctrl+Alt+K (keyboard language)"),
+            (7, 'M' as u32, "Ctrl+Alt+M (microphone)"),
         ];
-        let mut have = [false; 5];
+        let mut have = [false; 7];
         let mut tried = false;
         loop {
             let want = HOTKEY_WANTED.load(SeqCst);
@@ -219,6 +222,8 @@ pub fn start_hotkey() {
                         3 => sys::emit("hotkey", "cmd"),
                         4 => crate::pin::start(),
                         5 => crate::qr::start(),
+                        6 => crate::layout::fix(),
+                        7 => sys::emit("hotkey", "mic"),
                         _ => {}
                     }
                 }

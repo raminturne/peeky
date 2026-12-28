@@ -40,6 +40,74 @@ pub fn toggle_mute() {
     }
 }
 
+// ---------------------------------------------------------------- the microphone, for every program at once
+static MUTED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new()); // the ones we switched off: only those are switched on again
+
+/// The microphones programs use unless told otherwise. Windows keeps two defaults, one for calls and one for
+/// everything else: often, but not always, the same device.
+unsafe fn usual_mics() -> windows::core::Result<Vec<IAudioEndpointVolume>> {
+    let e: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+    let (mut out, mut had) = (Vec::new(), String::new());
+    for role in [eMultimedia, eCommunications] {
+        let Ok(d) = e.GetDefaultAudioEndpoint(eCapture, role) else { continue };
+        let id = sys::pwstr_take(d.GetId()?);
+        if id != had {
+            out.push(d.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None)?);
+            had = id;
+        }
+    }
+    Ok(out)
+}
+/// None = there is no microphone. It counts as off only when none of the usual ones is on.
+pub fn mic_muted() -> Option<bool> {
+    unsafe {
+        let all = usual_mics().ok().filter(|a| !a.is_empty())?;
+        Some(all.iter().all(|v| v.GetMute().is_ok_and(|m| m.as_bool())))
+    }
+}
+pub fn set_mic(mute: bool) -> Option<bool> {
+    unsafe {
+        let mut ours = MUTED.lock().unwrap();
+        let all = || -> windows::core::Result<Vec<(String, IAudioEndpointVolume)>> {
+            let e: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+            let list = e.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE)?;
+            let mut out = Vec::new();
+            for i in 0..list.GetCount()? {
+                let d = list.Item(i)?;
+                if let Ok(v) = d.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) {
+                    out.push((sys::pwstr_take(d.GetId()?), v));
+                }
+            }
+            Ok(out)
+        }()
+        .ok()?;
+        for (id, v) in all {
+            let now = v.GetMute().map(|b| b.as_bool()).unwrap_or(false);
+            if mute && !now {
+                if v.SetMute(true, &GUID::zeroed()).is_ok() {
+                    ours.push(id);
+                }
+            } else if !mute && now && ours.contains(&id) {
+                let _ = v.SetMute(false, &GUID::zeroed());
+            }
+        }
+        if !mute {
+            ours.clear();
+            // muted before we came along (in Windows, or by a copy of this app that was closed): the usual ones are what is meant
+            for v in usual_mics().unwrap_or_default() {
+                let _ = v.SetMute(false, &GUID::zeroed());
+            }
+        }
+    }
+    mic_muted()
+}
+/// On the way out: a microphone this app switched off must not stay off with nothing left to say so.
+pub fn release_mic() {
+    if !MUTED.lock().unwrap().is_empty() {
+        set_mic(false);
+    }
+}
+
 // ---------------------------------------------------------------- spectrum of the system output
 pub static VIZ: AtomicBool = AtomicBool::new(false);
 const NB: usize = 24;

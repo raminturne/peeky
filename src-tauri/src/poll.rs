@@ -161,6 +161,7 @@ pub fn start() {
                 }
             }
         };
+        let mut last_mic = None;
         let mut notif_mark = (0u64, std::time::SystemTime::UNIX_EPOCH);
         loop {
             // commands: drain everything that is waiting; of several queued volume changes only the newest matters
@@ -210,6 +211,13 @@ pub fn start() {
             }
             if every("vol", 400) {
                 timed("vol", || volume(false, &mut last_vol));
+            }
+            if every("mic", 1200) {
+                let now = timed("mic", audio::mic_muted);
+                if last_mic != Some(now) {
+                    last_mic = Some(now);
+                    sys::helper(json!({ "t": "mic", "has": now.is_some(), "mute": now == Some(true) }));
+                }
             }
             if every("telegram", 800) {
                 timed("telegram", || notifs.poll_telegram());

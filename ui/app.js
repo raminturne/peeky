@@ -21,6 +21,14 @@ const ICONS = {
   pinned: `<path fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M9 4h6l-1 6 3 3.5H7L10 10z"/><path ${S} d="M12 13.5V20"/>`,
   timer: `<circle ${S} cx="12" cy="13.5" r="7"/><path ${S} d="M12 10v3.5l2.2 1.6M9.5 3h5"/>`,
   bell: `<path ${S} d="M9.5 19.5a2.6 2.6 0 0 0 5 0M6 16.5h12c-1-1.3-1.6-2.6-1.6-5V10a4.4 4.4 0 0 0-8.8 0v1.5c0 2.4-.6 3.7-1.6 5z"/>`,
+  reply: `<path ${S} d="M10 6.500L4.500 11.500 10 16.500M4.500 11.500H14a5.500 5.500 0 0 1 5.500 5.500v1.500"/>`,
+  micoff: `<path ${S} d="M9.200 9V6.300a2.800 2.800 0 0 1 5.600 0V11M9.200 11.500a2.800 2.800 0 0 0 4 2.300M6 11.500a6 6 0 0 0 9.500 4.900M18 11.500a6 6 0 0 1-.4 2.100M12 17.500v3M4.500 4.500l15 15"/>`,
+  keyb: `<rect ${S} x="3" y="6.500" width="18" height="11.500" rx="2.500"/><path ${S} d="M7 10h.01M10.300 10h.01M13.700 10h.01M17 10h.01M8 14.500h8"/>`,
+  wand: `<path ${S} d="M5 19L14.500 9.500M13 8l3 3M17.500 3.500v3M16 5h3M19.500 12.500v2M18.500 13.500h2M9 4.500v2M8 5.500h2"/>`,
+  spark: `<path ${S} d="M12 4l1.700 5.300L19 11l-5.300 1.700L12 18l-1.700-5.300L5 11l5.300-1.700z"/>`,
+  rec: `<circle ${S} cx="12" cy="12" r="8"/><circle fill="currentColor" cx="12" cy="12" r="3.800"/>`,
+  folder: `<path ${S} d="M3.500 8a2.200 2.200 0 0 1 2.200-2.200h3.600l2.200 2.400h6.800a2.200 2.200 0 0 1 2.200 2.200v6a2.200 2.200 0 0 1-2.200 2.200H5.700a2.200 2.200 0 0 1-2.200-2.200z"/>`,
+  belloff: `<path ${S} d="M9.500 19.500a2.600 2.600 0 0 0 5 0M8 9.200c-.3 3.800-.6 5.500-2 7.300h11M10 6.200a4.400 4.400 0 0 1 6.400 3.800v1.500c0 .8.1 1.500.2 2.100M4.500 4.500l15 15"/>`,
   close: `<path ${S} d="M7 7l10 10M17 7L7 17"/>`,
   more: '<circle fill="currentColor" cx="5.5" cy="12" r="1.9"/><circle fill="currentColor" cx="12" cy="12" r="1.9"/><circle fill="currentColor" cx="18.5" cy="12" r="1.9"/>',
   minus: `<path ${S} d="M6 12h12"/>`,
@@ -117,7 +125,11 @@ const st = {
   ctxOpen: false, ctxView: null,
   // staying out of the way
   shy: null, movedAt: 0, lx: 0, ly: 0, hoverAt: 0, peekAt: [0, 0], peeked: 0,   // the pill turned up under the pointer / the pointer is only passing
-  stickUntil: 0, hudQuiet: false, missed: 0, later: [], smallPlayer: false, announceUntil: 0, cmdArm: '', cmdArmAt: 0,
+  stickUntil: 0, hudQuiet: false, missed: [], later: [], quietUntil: 0,
+  look: 'line', sound: 'off', soundLevel: 'mid', appRules: {}, overDrip: false,      // how a notification looks and sounds, and what is different for single apps
+  mic: { has: false, mute: false },
+  rec: { mode: '', ms: 0, at: 0, sound: true, mic: false, n: 0, soundDev: null, micDev: null, note: '', heard: false, since: 0, earUntil: 0 }, canRecord: false, recHide: false,      // mode: '' | setup | count | on | paused | saving
+  smallPlayer: false, announceUntil: 0, cmdArm: '', cmdArmAt: 0,
 };
 // the window takes the mouse only while the cursor is on the island (or a text field is open)
 let mouseSent = null;
@@ -141,15 +153,16 @@ function pickView() {
   if (st.tbDragging) return 'tools';
   if (st.ctxOpen && st.ctxView) return st.ctxView;
   if (dragging()) return 'drop';
-  if (st.notif) return 'notif';
+  if (st.notif && !dripOn()) return 'notif';        // a drop hangs under the pill: whatever is on the pill stays there
   if (now < st.volUntil) return 'vol';
   if (now < st.hudUntil && !(st.hudQuiet && (st.hover || st.manual || st.stackOpen || st.ctxOpen))) return 'hud';     // progress steps aside for the menu
   if (st.stackOpen && st.stackKind === 'settings' && setTab === 'look' && lookTab !== 'more') return 'idle';      // the pill itself shows the theme and eyes being picked
   if (st.manual) return st.manual;
+  if (st.rec.mode) return 'rec';
   if (st.shelfOn && st.shelf.length && !st.heldHidden) return 'held';      // held files stay on the pill until they are taken out
   const m = st.media;
   if (musicOn() && !st.menuMode && (m.playing || now - st.pausedAt < 12000)) return st.smallPlayer && !st.hover && now - st.leftAt > 500 && now > st.announceUntil ? 'mini' : 'media';
-  if (st.hover && now - st.enteredAt > 130) return 'tools';
+  if (st.hover && !st.overDrip && now - st.enteredAt > 130) return 'tools';
   if ((st.hover || now - st.leftAt < 380) && cur === 'tools') return 'tools';
   return 'idle';
 }
@@ -157,14 +170,15 @@ const dragging = () => st.shelfOn && Date.now() - st.dragAt < 350;
 let stopAuraNow = null;
 function updateTuck() {
   const now = Date.now();
-  const want = !st.force && (st.full || (st.autoHide && st.covered));
+  const recAway = st.recHide && st.rec.mode === 'on';      // asked to be out of sight while the screen is recorded
+  const want = !st.force && (st.full || (st.autoHide && st.covered) || recAway);
   // dwelling on the very top edge of the screen peeks the island back out
   if (want && st.tucked && st.peekSince && now - st.peekSince > 350) { st.revealUntil = now + 1400; st.peekSince = 0; st.peeked = now; }
   // a shutdown hours away must not hold the pill over your windows: it shows in the last five minutes
   const pwrShow = st.power.active && (st.power.endMs ? st.power.endMs - now : st.power.leftMs) <= (st.full ? 60000 : 300000);
-  const reveal = st.notif || now < st.volUntil || (now < st.hudUntil && !st.hudQuiet) || dragging() || st.dragOut || st.tbDragging || st.ctxOpen || st.scrubbing || st.hover || st.typing || timer.running || pwrShow || (st.shelfOn && st.shelf.length && !st.full) || st.stackOpen || st.manual === 'gen' || now < st.stickUntil || now < st.revealUntil || now < st.holdUntil || (!st.tucked && now - st.leftAt < 900);   // a running timer stays on screen, fullscreen or not
+  const reveal = st.notif || now < st.volUntil || (now < st.hudUntil && !st.hudQuiet) || dragging() || st.dragOut || st.tbDragging || st.ctxOpen || st.scrubbing || st.hover || st.typing || (!recAway && (timer.running || st.rec.mode || (st.shelfOn && st.shelf.length && !st.full))) || pwrShow || st.stackOpen || st.manual === 'gen' || now < st.stickUntil || now < st.revealUntil || now < st.holdUntil || (!st.tucked && now - st.leftAt < 900);   // a running timer stays on screen, fullscreen or not
   const tucked = !!(want && !reveal);
-  island.classList.toggle('full', st.full);
+  island.classList.toggle('full', st.full || recAway);
   if (tucked !== st.tucked) {
     st.tucked = tucked;
     island.classList.toggle('tucked', tucked);
@@ -180,8 +194,9 @@ function updateTuck() {
 // The pill must not take the mouse just because it turned up under the pointer (a notification dropping onto the
 // tab you were about to click): it takes it once the pointer moves about on it, or leaves and comes back.
 let foot = null;            // the pill's outline after the last layout
-const footOf = () => ({ w: Number(island.dataset.w) || 84, h: island.offsetHeight || 36 });
-const onFoot = (f, x, y) => !!f && Math.abs(x - window.innerWidth / 2) <= f.w / 2 + 6 && y >= -2 && y <= f.h + 16;
+const footOf = () => ({ w: Number(island.dataset.w) || 84, h: island.offsetHeight || 36, card: dripOn() ? dripRect() : null });
+const onFoot = (f, x, y) => !!f && ((Math.abs(x - window.innerWidth / 2) <= f.w / 2 + 6 && y >= -2 && y <= f.h + 16) || (!!f.card && inBox(f.card, x, y)));
+const inBox = (b, x, y) => x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3];
 function arrive() {
   const f = footOf(), busy = st.hover || st.stackOpen || st.typing || st.ctxOpen || st.tbDragging || st.dragOut || dragging();
   const peek = Date.now() - st.peeked < 700;            // brought out by resting at the top edge: one move is enough
@@ -200,7 +215,7 @@ function render() {
   if (st.ctxOpen && !st.hover && !st.tbDragging && now - st.leftAt > 1100) closeCtx();
   if (st.stackOpen && !st.hover && now - st.movedAt < 1000 && nearPanel()) st.leftAt = now;
   if (st.hover && st.stickUntil - now < 4500) st.stickUntil = 0;      // the pointer got there (the pill takes half a second to shrink)
-  const sticky = st.stackKind === 'vault' || st.stackKind === 'beam' || st.stackKind === 'cmd' || (st.stackKind === 'notes' && st.remOpen);
+  const sticky = st.stackKind === 'vault' || st.stackKind === 'beam' || st.stackKind === 'cmd' || st.stackKind === 'news' || (st.stackKind === 'notes' && st.remOpen);
   if (st.stackOpen && !sticky && away && now - st.leftAt > 900) setStack(false);
   if (away && !st.stackOpen && now - st.leftAt > 380 && now > st.stickUntil && st.manual !== 'gen') st.manual = null;
   const viz = st.media.playing && musicOn() && st.visuals;
@@ -212,6 +227,9 @@ function render() {
     foot = null; st.shy = null;
     return;
   }
+  const glance = !!st.notif && st.notif.look === 'peek' && !st.hover;      // only who it is from; the pointer opens it
+  if (views.notif.classList.contains('peek') !== glance) { views.notif.classList.toggle('peek', glance); if (!glance && st.notif && !st.notif.otp) setTimeout(() => startMarquee($('#n-body'), true), 60); }
+  views.rec.classList.toggle('wide', st.rec.mode === 'setup' || (st.hover && !st.overDrip));
   const v = pickView();
   if (v !== cur) {
     views[cur].classList.remove('on');
@@ -283,6 +301,10 @@ function hoverNow() {
     }
   }
   if (!inside && sideN) { const s = side.getBoundingClientRect(); inside = x >= s.left - 8 && x <= s.right + 4 && y >= s.top - 6 && y <= s.bottom + 6; }
+  const onCard = !inside && dripOn() && inBox(dripRect(), x, y);
+  if (onCard) inside = true;
+  if (st.overDrip && inside && !onCard) st.enteredAt = Date.now();      // from the card up onto the pill: the menu opens as for a new visit
+  st.overDrip = onCard;
   if (st.shy) {
     if (!onFoot(footOf(), x, y)) st.shy = null;                                 // moved off it: the next visit is on purpose
     else if (st.movedAt - st.shy.since > st.shy.wait) st.shy = null;            // still moving about on it: reaching for it
@@ -290,7 +312,7 @@ function hoverNow() {
   }
   if (inside === st.hover || st.dragOut) return false;       // mid-drag the window must not switch to click-through
   st.hover = inside;
-  island.classList.toggle('hover', inside && !st.stackOpen && !st.typing && !st.ctxOpen);
+  island.classList.toggle('hover', inside && !st.overDrip && !st.stackOpen && !st.typing && !st.ctxOpen);
   syncMouse();
   if (inside) st.enteredAt = st.hoverAt = Date.now(); else st.leftAt = Date.now();
   return true;
@@ -306,7 +328,7 @@ window.qazi.onPress(({ x, y }) => {
     if (Math.abs(lastDown - at) < 700 || st.dragOut || st.tbDragging) return;
     const el = document.elementFromPoint(x, y);
     window.qazi.lostClick(`#${++lostClicks} at ${Math.round(x)},${Math.round(y)} on ${el ? el.tagName + '#' + el.id : 'nothing'} view=${cur}`);
-    const target = el && el.closest('button, .ctx-item, .row, [data-view="notif"], [data-view="vol"], [data-view="hud"], .hf, #side, #t-date, #i-power, input, select');
+    const target = el && el.closest('button, .ctx-item, .row, [data-view="notif"], [data-view="vol"], [data-view="hud"], .hf, #side, #drip, #t-date, #i-power, input, select');
     if (target) { if (target.tagName === 'INPUT' || target.tagName === 'SELECT') target.focus(); else target.click(); }
   }, 260);
 });
@@ -355,6 +377,7 @@ function startMarquee(box, brisk) {
 function showHud(icon, title, text, ms, tone, opt) {
   if (st.hideVideo && st.full) return;            // never interrupt a fullscreen film or game for this
   const o = opt || {};
+  if (o.news && quiet()) return;                  // alerts are muted for now
   if (o.ambient && inUse()) { if (!sideN || sideN.glyph) sideShow({ glyph: icon, title: text ? title + ' · ' + text : title, run: o.act }); return; }
   if (o.quiet && !st.hudQuiet && Date.now() < st.hudUntil) return;
   st.hudQuiet = !!o.quiet;
@@ -389,15 +412,73 @@ const sameChat = (m, n) => !!m && !!n.aumid && m.aumid === n.aumid && m.title ==
 function mergeNotif(into, n) {
   Object.assign(into, { id: n.id, body: n.body, ts: n.ts, otp: n.otp || into.otp, long: into.long || n.long, urgent: into.urgent || n.urgent, more: (into.more || 0) + 1 });
 }
+// ---- muted alerts: for a chosen time nothing pops up, everything still lands in the list. What the person is
+// waiting for comes through anyway (urgent): login codes, their own timers and reminders, a low battery.
+const quiet = () => st.quietUntil > Date.now();
+const leaveAlone = () => quiet() || (st.hideVideo && st.full);
+const nextMorning = () => { const d = new Date(); d.setHours(8, 0, 0, 0); if (d.getTime() < Date.now() + 1800000) d.setDate(d.getDate() + 1); return d.getTime(); };
+const MUTES = [['30 min', () => Date.now() + 1800000], ['1 hour', () => Date.now() + 3600000], ['3 hours', () => Date.now() + 10800000], ['Till 08:00', nextMorning]];
+function untilText(ms) {
+  const d = new Date(ms), hm = pad(d.getHours()) + ':' + pad(d.getMinutes());
+  return 'until ' + hm + (d.toDateString() === new Date().toDateString() ? '' : ' tomorrow');
+}
+// what was held back, in one line, once nothing holds it back any more
+function catchUp() {
+  if (leaveAlone()) return false;
+  const n = st.missed.filter((id) => st.history.some((h) => h.id === id)).length, own = st.later.splice(0);
+  st.missed = [];
+  if (n) showNotif({ app: 'While you were busy', title: n + (n === 1 ? ' notification' : ' notifications'), body: 'click to see them', action: 'inbox' });
+  own.forEach(showNotif);
+  return !!(n || own.length);
+}
+function muteAlerts(until) {
+  st.quietUntil = until || 0;
+  window.qazi.setSetting('quietUntil', st.quietUntil);
+  if (until) {
+    st.queue = st.queue.filter((q) => q.urgent);
+    if (sideN && !sideN.urgent) sideHide();
+    if (st.notif && !st.notif.urgent) endNotif();
+    showHud('belloff', 'Alerts muted', untilText(until), 2200, 'pop');
+  }
+  paintQuiet();
+  if (!until && !catchUp()) showHud('bell', 'Alerts are on', '', 1700, 'pop');
+}
+// the row that mutes them, on top of the list and in Settings; while muted it says until when
+function fillMuteBar(bar) {
+  const on = quiet(); bar.textContent = ''; bar.classList.toggle('on', on);
+  const l = document.createElement('span'); l.className = 'lbl'; l.innerHTML = svg('belloff'); l.appendChild(document.createTextNode(on ? 'Muted ' + untilText(st.quietUntil) : 'Mute for'));
+  bar.appendChild(l);
+  const add = (text, title, fn) => { const b = document.createElement('button'); b.textContent = text; b.title = title; b.addEventListener('click', fn); bar.appendChild(b); };
+  if (on) add('Turn on', 'Show alerts again', () => muteAlerts(0));
+  else for (const [text, at] of MUTES) add(text, 'Nothing pops up ' + untilText(at()) + '; codes, timers and reminders still do', () => muteAlerts(at()));
+}
+function muteBar() { const b = document.createElement('div'); b.className = 'mutebar'; fillMuteBar(b); return b; }
+function muteItems() {      // for the right-click menus
+  if (quiet()) return [{ icon: 'bell', label: 'Turn alerts on', tone: 'accent', run: () => muteAlerts(0) }];
+  return [{ icon: 'belloff', label: 'Mute alerts', sub: MUTES.map(([text, at]) => ({ icon: 'belloff', label: text, run: () => muteAlerts(at()) })) }];
+}
+function paintQuiet() {
+  const on = quiet();
+  $$('.mutebar').forEach(fillMuteBar);
+  const chip = $('#i-quiet'); chip.innerHTML = on ? svg('belloff') : ''; chip.title = on ? 'Alerts muted ' + untilText(st.quietUntil) : '';
+  $('#i-face').classList.toggle('dozing', on);
+  syncToolStates(); render();
+}
+function checkQuiet() {      // looked at once a second, with the clock
+  if (!st.quietUntil || quiet()) return;
+  st.quietUntil = 0; window.qazi.setSetting('quietUntil', 0);
+  paintQuiet(); catchUp();
+}
 function showNotif(n) {
   if (!n.title && !n.body) return;
-  // a film or a game fills the screen and the person asked to be left alone: it waits, and is summed up afterwards
-  if (st.hideVideo && st.full && !n.urgent) {      // Windows ones are only counted (they are in the list); our own (a finished download) come back as they are
-    if (n.aumid) st.missed++; else st.later = [...st.later.slice(-2), n];
+  // muted for a while, or a film or a game fills the screen: it waits, and is summed up afterwards
+  if (leaveAlone() && !n.urgent) {      // Windows ones are only counted (they are in the list); our own (a finished download) come back as they are
+    if (n.aumid) st.missed.push(n.id); else st.later = [...st.later.slice(-2), n];
     return;
   }
+  if (n.aumid || n.action === 'download' || n.sample) chime(n);
   if (sameChat(st.notif, n)) {
-    mergeNotif(st.notif, n); paintNotif(st.notif); bump();
+    mergeNotif(st.notif, n); paintNotif(st.notif); if (dripOn()) paintDrip(st.notif); bump();
     st.notifEndsAt = Math.min(Math.max(st.notifEndsAt, Date.now() + 2500), st.notif.shownAt + 10000);
     render(); if (!st.notif.otp) startMarquee($('#n-body'), true); return;
   }
@@ -416,12 +497,14 @@ function paintIcon(el, n) {
 }
 function runNotifAction(n) {
   if (!n) return;
+  if (n.sample) return;
   if (n.action === 'dnd') window.qazi.action('dnd');
   else if (n.action === 'download') window.qazi.openDownload(n.path);
   else if (n.action === 'update') window.qazi.updateInstall();
-  else if (n.action === 'whatsnew') window.qazi.openUrl('https://github.com/raminturne/peeky/releases/tag/v' + n.version);
+  else if (n.action === 'whatsnew') { if (st.settings.store) { st.holdUntil = st.revealUntil = Date.now() + 9000; setStack(true, 'news'); } else window.qazi.openUrl('https://github.com/raminturne/peeky/releases/tag/v' + n.version); }
   else if (n.action === 'note') { st.holdUntil = Date.now() + 5000; setStack(true, 'notes'); }
   else if (n.action === 'tour') { st.holdUntil = Date.now() + 9000; st.revealUntil = Date.now() + 9000; setStack(true, 'tour'); }
+  else if (n.action === 'recset') openRecSettings();
   else if (n.action === 'power-cancel') { window.qazi.powerCancel(); flash('Shutdown cancelled'); }
   else if (n.action === 'inbox') { st.holdUntil = st.revealUntil = Date.now() + 6000; setStack(true, 'notifs'); }
   else if (n.aumid) { window.qazi.activate(n.id, n.aumid); dropHistory(n.id); }
@@ -437,7 +520,7 @@ function copyOtpCode(code) {
 // away from under the cursor: it shows as a small chip beside the pill instead. Click the chip to open it.
 const side = $('#side');
 let sideN = null, sideT = 0;
-const inUse = () => !st.tucked && (st.stackOpen || st.typing || !!st.manual || (st.hover && cur === 'tools'));
+const inUse = () => !st.tucked && (st.stackOpen || st.typing || !!st.manual || st.rec.mode === 'setup' || st.rec.mode === 'count' || (st.hover && (cur === 'tools' || cur === 'rec')));      // the stop button must not vanish under the pointer
 function placeSide() {
   const w = island.clientWidth;
   side.style.left = `calc(50% + ${w / 2 + 8}px)`;
@@ -462,6 +545,134 @@ side.addEventListener('click', () => {
   else runNotifAction(n);
   sideHide();
 });
+// ---- answering from the pill: apps whose own notifications carry a text box (Telegram does)
+async function replyTo(n) {
+  const who = n.title || n.app;
+  if (st.notif === n) endNotif();
+  setStack(false);
+  const v = await ask({ icon: 'reply', placeholder: 'Reply to ' + who, hint: '↵', stay: true });
+  if (v === null || !v.trim()) return;
+  if (await window.qazi.reply(n.id, n.aumid, v)) { dropHistory(n.id); showHud('check', 'Sent to ' + who, v, 2000, 'green pop'); emote('happy', 1000); return; }
+  window.qazi.copy(v);      // nothing typed is lost
+  showHud('reply', 'Not sent', 'it is copied: click to open ' + (n.app || 'the app'), 5000, 'red', { act: () => window.qazi.activate(n.id, n.aumid) });
+}
+const nReply = $('#n-reply');
+nReply.addEventListener('click', (e) => { e.stopPropagation(); if (st.notif) replyTo(st.notif); });
+
+// ---- one app its own way: silent, not at all, its own sound, or muted until a moment
+const keyOf = (n) => n.key || n.aumid || '';
+const ruleOf = (n) => st.appRules[keyOf(n)] || {};
+const appMuted = (n) => (ruleOf(n).until || 0) > Date.now();
+function saveRules() { window.qazi.setSetting('appRules', st.appRules); }
+function setRule(n, patch) {
+  const k = keyOf(n); if (!k) return;
+  st.appRules[k] = { mode: '', until: 0, seen: Date.now(), name: n.app || k, ...st.appRules[k], ...patch };
+  if (st.appRules[k].mode === 'off') {
+    st.history = st.history.filter((h) => keyOf(h) !== k); st.queue = st.queue.filter((q) => keyOf(q) !== k);
+    if (st.notif && keyOf(st.notif) === k) endNotif();
+    if (st.stackOpen && st.stackKind === 'notifs') renderStack();
+  }
+  saveRules();
+}
+function noteApp(n) {      // the list in Settings is simply who has sent something
+  const k = keyOf(n), r = st.appRules[k]; if (!k || !n.app) return;
+  if (r && r.name === n.app && Date.now() - r.seen < 86400000) return;
+  st.appRules[k] = { mode: '', until: 0, ...r, name: n.app, seen: Date.now() };
+  const all = Object.entries(st.appRules);
+  if (all.length > 100) { const old = all.filter(([, x]) => !x.mode).sort((a, b) => a[1].seen - b[1].seen)[0]; if (old) delete st.appRules[old[0]]; }
+  saveRules();
+}
+function muteApp(n) { setRule(n, { until: Date.now() + 3600000 }); if (st.notif && keyOf(st.notif) === keyOf(n)) endNotif(); showHud('belloff', n.app, 'muted for an hour', 2200, 'pop'); }
+function appItems(n) {
+  if (!keyOf(n)) return [];
+  const r = ruleOf(n), pick = (mode, label) => ({ icon: (r.mode || '') === mode ? 'check' : 'bell', label, run: () => { setRule(n, { mode, until: 0 }); showHud(mode === 'off' ? 'belloff' : 'bell', n.app, label.toLowerCase(), 1900, 'pop'); } });
+  return [{ icon: 'bell', label: (n.app || 'This app') + '…', sub: [
+    appMuted(n) ? { icon: 'bell', label: 'Unmute now', run: () => setRule(n, { until: 0 }) } : { icon: 'belloff', label: 'Mute for 1 hour', run: () => muteApp(n) },
+    pick('', 'Show as usual'), pick('silent', 'Without a sound'), pick('off', 'Not at all'),
+    { icon: 'gear', label: 'More…', run: () => openAlerts('apps') }] }];
+}
+function openAlerts(part) { setTab = 'alerts'; alertTab = part; st.holdUntil = Date.now() + 6000; if (st.stackOpen && st.stackKind === 'settings') renderStack(); else setStack(true, 'settings'); }
+
+// ---- sounds: made on the spot, no files. Off until one is picked.
+function tone(c, o, t, f, d, g, k) {
+  k = k || {};
+  const s = c.createOscillator(), v = c.createGain();
+  s.type = k.type || 'sine'; s.frequency.setValueAtTime(f, t); if (k.to) s.frequency.exponentialRampToValueAtTime(k.to, t + (k.glide || d));
+  v.gain.setValueAtTime(0.0001, t); v.gain.exponentialRampToValueAtTime(g, t + (k.attack || 0.004)); v.gain.exponentialRampToValueAtTime(0.0001, t + d);
+  s.connect(v).connect(o); s.start(t); s.stop(t + d + 0.02);
+}
+const SOUNDS = {      // name, loudness (they are matched by measurement), the notes
+  drop: ['Drop', 0.81, (c, o, t) => { tone(c, o, t, 480, 0.17, 0.5, { to: 1300, glide: 0.09 }); tone(c, o, t + 0.12, 700, 0.2, 0.32, { to: 1750, glide: 0.1 }); }],
+  santur: ['Santur', 0.35, (c, o, t) => { for (const [w, f, g] of [[0, 440, 0.6], [0.075, 440, 0.35], [0.17, 586.7, 0.75]]) for (let h = 1; h <= 6; h++) for (const off of [0.9985, 1.0015]) tone(c, o, t + w, f * h * off, 0.95 / h + 0.08, g * 0.3 / h, { attack: 0.002 }); }],
+  wood: ['Wood', 0.57, (c, o, t) => { for (const [w, f] of [[0, 659], [0.12, 988]]) { tone(c, o, t + w, f, 0.34, 0.5); tone(c, o, t + w, f * 4, 0.06, 0.14); } }],
+  glass: ['Glass', 0.57, (c, o, t) => { for (const [m, d, g] of [[1, 1.1, 0.3], [2.76, 0.5, 0.1], [5.4, 0.22, 0.05]]) tone(c, o, t, 1319 * m, d, g); }],
+  knock: ['Knock', 0.81, (c, o, t) => { for (const w of [0, 0.13]) { tone(c, o, t + w, 340, 0.09, 0.7, { to: 150, glide: 0.05 }); tone(c, o, t + w, 1150, 0.025, 0.16, { type: 'triangle' }); } }],
+  hush: ['Hush', 0.72, (c, o, t) => { tone(c, o, t, 392, 0.6, 0.3, { attack: 0.05 }); tone(c, o, t + 0.14, 587, 0.7, 0.22, { attack: 0.06 }); }],
+};
+const LOUD = { low: 0.45, mid: 1, high: 1.6 };
+let chimeCtx = null, chimeT = 0, chimedAt = 0;
+function playSound(id) {
+  if (!SOUNDS[id]) return;
+  try {
+    chimeCtx = chimeCtx || new AudioContext();
+    const c = chimeCtx, go = () => { const g = c.createGain(); g.gain.value = SOUNDS[id][1] * (LOUD[st.soundLevel] || 1); g.connect(c.destination); SOUNDS[id][2](c, g, c.currentTime + 0.03); };
+    clearTimeout(chimeT); chimeT = setTimeout(() => { c.close().catch(() => {}); chimeCtx = null; }, 4000);      // no open audio stream while nothing plays
+    if (c.state === 'suspended') c.resume().then(go).catch(() => {}); else go();
+    st.lastSound = id;
+  } catch { chimeCtx = null; /* no audio device */ }
+}
+const recHears = () => st.rec.mode === 'on' && st.rec.sound;      // the computer's sound is being recorded: Peeky keeps its own out of it
+function chime(n) {
+  if (recHears()) return;
+  const own = ruleOf(n).mode, id = own === 'silent' ? '' : SOUNDS[own] ? own : st.sound;
+  if (!SOUNDS[id] || Date.now() - chimedAt < 2500) return;      // ten messages at once are one sound
+  chimedAt = Date.now(); playSound(id);
+}
+
+// ---- the drop: it falls out of the pill, liquid, and opens into a card with the whole message and its buttons
+const drip = $('#drip'), dripGoo = $('#drip-goo');
+let dripT = 0, dripBox = [0, 0, 0, 0];
+const dripOn = () => !!st.notif && st.notif.look === 'drip';
+const dripRect = () => dripBox;
+function paintDrip(n) {
+  const ic = drip.querySelector('.ic'), small = drip.querySelector('.ic i');
+  if (n.pic) { ic.style.backgroundImage = `url(data:image/png;base64,${n.pic})`; ic.firstChild.textContent = ''; } else { ic.style.backgroundImage = n.icon ? `url(data:image/png;base64,${n.icon})` : ''; ic.firstChild.textContent = n.icon ? '' : (n.app || n.title || '•').trim().charAt(0).toUpperCase(); }
+  ic.classList.toggle('face-pic', !!n.pic); ic.classList.toggle('bare', !n.pic && !!n.icon);
+  small.style.backgroundImage = n.pic && n.icon ? `url(data:image/png;base64,${n.icon})` : '';
+  const rtl = isRtl(n.title || n.body) && n.action !== 'download'; drip.dir = rtl ? 'rtl' : 'ltr';
+  drip.querySelector('b').textContent = n.title || n.app || '';
+  drip.querySelector('.who').textContent = (n.app && n.app !== n.title ? n.app : '') + (n.more ? '  \u2066+' + n.more + '\u2069' : '');
+  const p = drip.querySelector('p'); p.textContent = (n.body || '').replace(/\s+/g, ' ').trim(); p.dir = 'auto';
+  const acts = drip.querySelector('.acts'); acts.textContent = '';
+  const add = (text, cls, fn) => { const b = document.createElement('button'); b.textContent = text; if (cls) b.className = cls; b.addEventListener('click', (e) => { e.stopPropagation(); fn(); }); acts.appendChild(b); };
+  if (n.otp) add('Copy ' + n.otp, 'main', () => { copyOtpCode(n.otp); endNotif(); });
+  if (n.reply !== undefined && n.reply !== null) add('Reply', n.otp ? '' : 'main', () => replyTo(n));
+  if (n.aumid || n.action) add(n.action === 'download' ? 'Open file' : n.action === 'update' ? 'Install' : 'Open', '', () => { runNotifAction(n); endNotif(); });
+  if (keyOf(n)) add('Mute 1h', 'dimmed', () => muteApp(n));
+  acts.classList.toggle('hidden', !acts.children.length);
+}
+function showDrip(n) {
+  paintDrip(n); clearTimeout(dripT);
+  const top = island.offsetTop + island.offsetHeight + 9;
+  drip.style.top = top + 'px';
+  const w = drip.offsetWidth, h = drip.offsetHeight, x = (window.innerWidth - w) / 2;
+  dripBox = [x - 4, top - 10, x + w + 4, top + h + 4];
+  for (const [k, v] of [['--pw', island.offsetWidth], ['--ph', island.offsetHeight], ['--pt', island.offsetTop], ['--cw', w], ['--ch', h], ['--ct', top]]) dripGoo.style.setProperty(k, v + 'px');
+  dripGoo.classList.remove('run'); drip.classList.remove('on', 'off'); void drip.offsetWidth;
+  dripGoo.classList.add('run'); drip.classList.add('on');
+  dripT = setTimeout(() => dripGoo.classList.remove('run'), 760);
+}
+function hideDrip() {
+  if (!drip.classList.contains('on')) return;
+  clearTimeout(dripT); dripGoo.classList.remove('run'); drip.classList.remove('on'); drip.classList.add('off'); st.overDrip = false;
+  dripT = setTimeout(() => drip.classList.remove('off'), 240);
+}
+drip.addEventListener('click', () => { const n = st.notif; if (n) { runNotifAction(n); endNotif(); } });
+// a notification of our own, to see (and hear) the choice at once
+function trySample() {
+  setStack(false); st.manual = null; if (st.notif) endNotif(); st.queue.length = 0; chimedAt = 0;
+  setTimeout(() => showNotif({ app: 'Messages', title: 'Sara', body: 'Lunch on Friday? We need to book a table today', sample: true, urgent: true }), 350);
+}
 const nOtp = $('#n-otp');
 nOtp.addEventListener('click', (e) => {
   e.stopPropagation();
@@ -474,6 +685,7 @@ nOtp.addEventListener('click', (e) => {
 function paintNotif(n) {
   views.notif.dir = isRtl(n.title || n.body) && n.action !== 'download' ? 'rtl' : 'ltr';
   $('#n-title').dir = n.action === 'download' ? 'ltr' : 'auto';           // a file name keeps its ending at the end
+  nReply.classList.toggle('hidden', n.reply === undefined || n.reply === null || !!n.otp);
   const c = $('#n-more'); c.textContent = n.more ? '+' + n.more : ''; c.classList.toggle('hidden', !n.more);
   paintIcon($('#n-icon'), n);
   $('#n-app').textContent = n.app && n.app !== n.title ? n.app : '';
@@ -493,9 +705,11 @@ function paintNotif(n) {
 function nextNotif() {
   const n = st.queue.shift();
   if (!n) return;
-  if (inUse()) { sideShow(n); return; }
+  if (inUse() && !n.sample) { sideShow(n); return; }
+  n.look = st.look;
   paintNotif(n);
   st.notif = n; n.shownAt = Date.now();
+  if (dripOn()) showDrip(n);
   bump(); render();
   if (!n.otp) startMarquee($('#n-body'), true);     // long text travels while it is up, but never keeps the notification up (a code stays put)
   const base = st.notifMs || 4000;
@@ -503,14 +717,14 @@ function nextNotif() {
   st.notifHovered = false;
 }
 function endNotif() {
-  st.notif = null;
+  st.notif = null; hideDrip();
   render();
   setTimeout(() => { if (!st.notif) stopMarquee($('#n-body')); }, 400);
   if (st.queue.length) setTimeout(nextNotif, 380);
 }
 setInterval(() => {
   if (!st.notif) return;
-  if (st.hover) { st.notifHovered = true; return; }             // resting the cursor on it holds it
+  if (dripOn() ? st.overDrip && st.hover : st.hover) { st.notifHovered = true; return; }             // resting the cursor on it holds it
   if (st.notifHovered) { st.notifHovered = false; st.notifEndsAt = Math.min(st.notifEndsAt, Date.now() + 450); }   // let go: it leaves right away
   if (Date.now() > st.notifEndsAt) endNotif();
 }, 120);
@@ -544,6 +758,8 @@ function syncToolStates() {
     if (act) {
       b.classList.toggle('active', activeTool === act);
       b.classList.toggle('pwr-live', act === 'power' && st.power.active);
+      b.classList.toggle('rec-live', act === 'rec' && recRuns());
+      if (act === 'inbox') { const ic = quiet() ? 'belloff' : 'bell'; if ((b.dataset.ic || 'bell') !== ic) { b.dataset.ic = ic; b.firstElementChild.outerHTML = svg(ic); } }
       const old = b.querySelector('.badge'); if (old) old.remove();
       const d = toolHasDot(act);
       if (d) {
@@ -912,10 +1128,11 @@ function fillCtxList(container, items, isSub) {
     container.appendChild(b);
   }
 }
-function openCtx(x, y, items, keepView) {
+function openCtx(x, y, items, keepView, wide) {
   if (!items || !items.length) return;
   closeCtxSub();
   fillCtxList(ctxMenu, items, false);
+  ctxMenu.classList.toggle('wide', !!wide);
   ctxMenu.classList.add('on');
   const mw = ctxMenu.offsetWidth || 200, mh = ctxMenu.offsetHeight || 200;
   const cx = clamp(x, 8, Math.max(8, window.innerWidth - mw - 8));
@@ -1004,6 +1221,7 @@ function buildContextMenu(target) {
       items: [
         { header: t.label },
         { icon: t.icon, label: 'Open ' + t.label, run: () => runTool(id) },
+        ...(id === 'inbox' ? muteItems() : []),
         'sep',
         { icon: 'branch', label: 'Move to Branch', sub: branchSub },
         { icon: 'chevL', label: 'Move Left', disabled: idx <= 0, run: () => saveToolbar(C.shiftToolbarEntry(st.toolbar, 'tool', id, -1)) },
@@ -1105,6 +1323,7 @@ function buildContextMenu(target) {
       const items = [
         { icon: 'copy', label: 'Copy again', run: () => { window.qazi.clipCopy(c.id); flash('Copied — paste with Ctrl+V'); } },
         { icon: c.pinned ? 'pin' : 'pinned', label: c.pinned ? 'Unpin' : 'Pin on top', run: () => window.qazi.clipPin(c.id) },
+        ...(c.kind === 'text' && c.len <= 400 ? [{ icon: 'keyb', label: 'Fix keyboard language', run: async () => { const t = await window.qazi.layoutConvert(c.preview); if (t) { window.qazi.copy(t); showHud('keyb', t, 'copied', 2600, 'green pop'); } else flash('Looks right already'); } }] : []),
       ];
       if (c.kind === 'image') {
         items.push(
@@ -1122,7 +1341,7 @@ function buildContextMenu(target) {
   }
   // 8. Notification row or active notification pill
   const notifRow = target.closest('.row[data-notif-id]');
-  const activeNotif = target.closest('[data-view="notif"]') && st.notif;
+  const activeNotif = target.closest('[data-view="notif"], #drip') && st.notif;
   if (notifRow || activeNotif) {
     const n = activeNotif || st.history.find((h) => String(h.id) === notifRow.dataset.notifId);
     if (n) {
@@ -1131,7 +1350,8 @@ function buildContextMenu(target) {
       if (n.otp) items.push({ icon: 'copy', label: 'Copy OTP: ' + n.otp, tone: 'accent', run: () => copyOtpCode(n.otp) });
       if (fullText) items.push({ icon: 'copy', label: 'Copy Text', run: () => { window.qazi.copy(fullText); flash('Copied'); } });
       if (n.aumid) items.push({ icon: 'link', label: 'Open App', run: () => { window.qazi.activate(n.id, n.aumid); dropHistory(n.id); if (activeNotif) endNotif(); } });
-      items.push('sep', { icon: 'close', label: 'Dismiss', tone: 'danger', run: () => { dropHistory(n.id); window.qazi.dismiss(n.id); if (activeNotif) endNotif(); } });
+      if (n.reply !== undefined && n.reply !== null) items.push({ icon: 'reply', label: 'Reply…', tone: 'accent', run: () => replyTo(n) });
+      items.push(...appItems(n), ...muteItems(), 'sep', { icon: 'close', label: 'Dismiss', tone: 'danger', run: () => { dropHistory(n.id); window.qazi.dismiss(n.id); if (activeNotif) endNotif(); } });
       return { keepView: activeNotif ? 'notif' : 'tools', items };
     }
   }
@@ -1144,6 +1364,9 @@ function buildContextMenu(target) {
       items: [
         { icon: 'file', label: 'Show in Folder', run: () => window.qazi.shelfReveal(path) },
         { icon: 'copy', label: 'Copy Path', run: () => { window.qazi.copy(path); flash('Path copied'); } },
+        ...(isPic(path) ? [{ icon: 'wand', label: 'Make smaller', sub: [100, 200, 500, 1024].map((kb) => ({ icon: 'image', label: 'Under ' + kbText(kb), run: () => doFiles('small', [path], kb) })) },
+          { icon: 'image', label: 'Turn into', sub: [['jpg', 'JPG'], ['png', 'PNG'], ['pdf', 'PDF']].map(([a, l]) => ({ icon: 'file', label: l, run: () => doFiles(a, [path]) })) }] : []),
+        { icon: 'tray', label: 'Zip', run: () => doFiles('zip', [path]) },
         'sep',
         { icon: 'close', label: 'Remove from Shelf', tone: 'danger', run: () => window.qazi.shelfRemove(path) },
       ],
@@ -1171,7 +1394,10 @@ function buildContextMenu(target) {
       { icon: 'pinshot', label: 'Pin Screenshot', key: 'Ctrl+Alt+P', run: () => window.qazi.action('pin') },
       { icon: 'qr', label: 'Scan QR Code', key: 'Ctrl+Alt+Q', run: () => window.qazi.action('qr') },
       { icon: 'scan', label: 'Grab Text (OCR)', key: 'Ctrl+Alt+T', run: () => window.qazi.action('ocr') },
+      ...(st.canRecord ? [recRuns() ? { icon: 'rec', label: 'Stop recording', tone: 'danger', run: recStop } : { icon: 'rec', label: 'Record screen', run: recOpen }] : []),
       { icon: 'power', label: st.power.active ? 'Manage Shutdown Timer…' : 'Shutdown / Sleep Timer…', run: () => { st.holdUntil = Date.now() + 5000; setStack(true, 'power'); } },
+      ...muteItems(),
+      ...(st.mic.has ? [{ icon: st.mic.mute ? 'mic' : 'micoff', label: st.mic.mute ? 'Turn microphone on' : 'Mute microphone', key: 'Ctrl+Alt+M', run: toggleMic }] : []),
       'sep',
       { icon: 'cal', label: 'Calendar', sub: calendarSubItems() },
       { icon: 'drop', label: 'Theme', sub: themeSubItems() },
@@ -1193,6 +1419,8 @@ ctxSub.addEventListener('mousedown', (e) => e.preventDefault());
 document.addEventListener('contextmenu', (e) => {
   e.preventDefault();
   if (st.tbDragging) return;
+  const rb = e.target.closest('#rc-mic, #rc-snd, #rc-dir');
+  if (rb) { recMenu({ 'rc-mic': 'mic', 'rc-snd': 'sound', 'rc-dir': 'dir' }[rb.id], e.clientX, e.clientY, 'rec'); return; }
   const built = buildContextMenu(e.target);
   if (built && built.items.length) openCtx(e.clientX, e.clientY, built.items, built.keepView);
   else closeCtx();
@@ -1222,6 +1450,36 @@ const rel = (ts) => {
   const m = Math.floor((Date.now() - ts) / 60000);
   return m < 1 ? 'now' : m < 60 ? m + 'm' : m < 1440 ? Math.floor(m / 60) + 'h' : Math.floor(m / 1440) + 'd';
 };
+// ---- things to do with held files: the results are new files next to the originals, and take their place here
+const isPic = (p) => /\.(jpe?g|jfif|png|bmp|webp|gif|tiff?|hei[cf]|avif)$/i.test(p);
+const kbText = (kb) => (kb >= 1024 ? kb / 1024 + ' MB' : kb + ' KB');
+const sizeText = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB');
+let filesBusy = false;
+async function doFiles(action, paths, kb) {
+  if (filesBusy || !paths.length) return;
+  filesBusy = true;
+  showHud('wand', 'Working…', paths.length > 1 ? paths.length + ' files' : '', 120000, 'pop');
+  const r = await window.qazi.filesDo(action, paths, kb);
+  filesBusy = false;
+  if (r.ok) {
+    setShelf(r.shelf); st.heldHidden = false;
+    showHud('check', r.count > 1 ? r.count + ' files ready' : r.name, sizeText(r.size) + (r.skipped ? ' · ' + r.skipped + ' skipped' : ''), 3000, 'green pop'); emote('happy', 1000);
+  } else showHud('wand', 'Nothing made', r.why || '', 3000, 'faded');
+}
+function fileBar() {
+  const all = st.shelf.map((f) => f.path), pics = all.filter(isPic);
+  const bar = document.createElement('div'); bar.className = 'mutebar filebar';
+  const l = document.createElement('span'); l.className = 'lbl'; l.innerHTML = svg('wand'); l.appendChild(document.createTextNode(pics.length ? (pics.length === 1 ? '1 picture' : pics.length + ' pictures') : all.length === 1 ? '1 file' : all.length + ' files')); bar.appendChild(l);
+  const add = (text, title, fn) => { const b = document.createElement('button'); b.textContent = text; b.title = title; b.addEventListener('click', fn); bar.appendChild(b); };
+  if (pics.length) {
+    for (const kb of [200, 500, 1024]) add('<' + kbText(kb), 'Make every picture smaller than ' + kbText(kb), () => doFiles('small', pics, kb));
+    add('JPG', 'Turn the pictures into JPG', () => doFiles('jpg', pics)); add('PNG', 'Turn the pictures into PNG', () => doFiles('png', pics));
+    add('PDF', 'All pictures in one PDF, a page each', () => doFiles('pdf', pics));
+  }
+  add('Zip', 'Everything here in one zip', () => doFiles('zip', all));
+  return bar;
+}
+$('#hd-do').addEventListener('click', () => { st.holdUntil = Date.now() + 3000; setStack(true, 'files'); });
 function renderFiles() {
   disarm($('#stack-clear')); $('#stack-clear').textContent = 'Clear shelf';
   $('#stack-clear').classList.toggle('hidden', !st.shelf.length);
@@ -1229,6 +1487,7 @@ function renderFiles() {
     const e = document.createElement('div'); e.className = 'row empty wide'; e.textContent = 'Drop files on the pill to hold them';
     stackList.appendChild(e); return;
   }
+  stackList.appendChild(fileBar());
   st.shelf.forEach((f, i) => {
     const row = document.createElement('div'); row.className = 'row file'; row.dataset.path = f.path; row.style.setProperty('--i', Math.min(i, 6));
     row.draggable = true;
@@ -1293,9 +1552,9 @@ window.qazi.clipsGet().then(setClips);
 
 function renderStack() {
   stackList.textContent = '';
-  const isPanel = ['settings', 'beam', 'mon', 'power'].includes(st.stackKind) || st.stackKind.startsWith('branch:') || (st.stackKind === 'notes' && st.remOpen) || (st.stackKind === 'vault' && !!st.vaultEdit);
+  const isPanel = ['settings', 'beam', 'mon', 'power', 'news'].includes(st.stackKind) || st.stackKind.startsWith('branch:') || (st.stackKind === 'notes' && st.remOpen) || (st.stackKind === 'vault' && !!st.vaultEdit);
   stackList.classList.toggle('panel', isPanel);
-  if (st.stackKind !== 'vault' && st.stackKind !== 'notes' && stackHead.dataset.kind) { stackHead.textContent = ''; stackHead.dataset.kind = ''; stackHead.classList.remove('on'); }
+  if (st.stackKind !== 'vault' && st.stackKind !== 'notes' && st.stackKind !== 'notifs' && stackHead.dataset.kind) { stackHead.textContent = ''; stackHead.dataset.kind = ''; stackHead.classList.remove('on'); }
   if (st.stackKind === 'files') { renderFiles(); return; }
   if (st.stackKind === 'clips') { renderClips(); return; }
   if (st.stackKind === 'notes') { renderNotes(); return; }
@@ -1303,11 +1562,13 @@ function renderStack() {
   if (st.stackKind === 'settings') { renderSettings(); return; }
   if (st.stackKind === 'speedo') { renderSpeedo(); return; }
   if (st.stackKind === 'tour') { renderTour(); return; }
+  if (st.stackKind === 'news') { renderNews(); return; }
   if (st.stackKind === 'beam') { renderBeam(); return; }
   if (st.stackKind === 'mon') { renderMon(); return; }
   if (st.stackKind === 'power') { renderPower(); return; }
   if (st.stackKind === 'cmd') { renderCmd(); return; }
   if (st.stackKind.startsWith('branch:')) { renderBranch(st.stackKind.slice(7)); return; }
+  if (stackHead.dataset.kind !== 'notifs') { stackHead.dataset.kind = 'notifs'; stackHead.textContent = ''; stackHead.classList.add('on'); stackHead.appendChild(muteBar()); }
   if (!$('#stack-clear').classList.contains('sure')) $('#stack-clear').textContent = 'Clear all';
   $('#stack-clear').classList.toggle('hidden', !st.history.length);
   if (!st.history.length) {
@@ -1317,7 +1578,7 @@ function renderStack() {
   // Like a phone: one stack per app. A stack shows its newest line and how many are under it; a click opens
   // it, "Show less" folds it again. A single notification is just a row.
   const groups = new Map();
-  for (const n of st.history) { const k = n.aumid || n.app || '?'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(n); }
+  for (const n of st.history) { const k = n.key || n.aumid || n.app || '?'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(n); }
   let i = 0;
   const line = (n, extra) => {
     const row = document.createElement('div'); row.className = 'row' + (extra ? ' ' + extra : ''); row.dataset.notifId = n.id; row.style.setProperty('--i', Math.min(i++, 6));
@@ -1336,6 +1597,11 @@ function renderStack() {
       ob.innerHTML = svg('copy') + '<span>' + n.otp + '</span>';
       ob.addEventListener('click', (e) => { e.stopPropagation(); copyOtpCode(n.otp); });
       row.appendChild(ob);
+    }
+    if (n.reply !== undefined && n.reply !== null && extra !== 'pile') {
+      const rb = document.createElement('button'); rb.className = 'act'; rb.title = 'Reply'; rb.innerHTML = svg('reply');
+      rb.addEventListener('click', (e) => { e.stopPropagation(); replyTo(n); });
+      row.appendChild(rb);
     }
     row.append(tm, x);
     row.addEventListener('mouseenter', () => startMarquee(box));
@@ -1383,6 +1649,8 @@ function setStack(open, kind) {
   if (st.stackOpen && st.stackKind === 'vault' && (!open || kind !== 'vault')) { st.vaultEdit = null; }
   if (open && kind === 'vault') { st.vaultQ = ''; st.vaultSel = 0; stackHead.dataset.kind = ''; }
   if (open && kind === 'notes') { stackHead.dataset.kind = ''; }
+  if (st.stackOpen && st.stackKind === 'news') window.qazi.setSetting('newsSeen', NEWS);
+  if (open && dripOn()) endNotif();
   if (st.stackOpen && st.stackKind === 'beam' && !(open && kind === 'beam')) beamClose();
   if (open && kind === 'beam') beamOpen();
   st.stackOpen = open;
@@ -1395,7 +1663,7 @@ function setStack(open, kind) {
   island.classList.remove('hover');
   if (open) {
     if (kind !== 'cmd') st.manual = 'tools';
-    if (kind === 'notifs') { st.unseen = 0; }
+    if (kind === 'notifs') { st.unseen = 0; st.missed = []; }
     renderStack();
     stackList.scrollTop = 0;
     stackEl.classList.add('fresh'); clearTimeout(freshT); freshT = setTimeout(() => stackEl.classList.remove('fresh'), 800);
@@ -1421,12 +1689,15 @@ function dropHistory(id) {
 }
 function onNotif(m) {
   const otpHit = st.otpDetect ? C.extractOtp(m.title, m.body, m.app) : null;
-  const n = { id: String(m.id), aumid: m.aumid, app: m.app, title: m.title, body: m.body, icon: m.icon, ts: m.ts || Date.now(), otp: otpHit ? otpHit.code : '', long: !!otpHit, urgent: !!otpHit };     // a login code cannot wait
+  const n = { id: String(m.id), aumid: m.aumid, app: m.app, title: m.title, body: m.body, icon: m.icon, ts: m.ts || Date.now(), key: m.key || m.aumid, pic: m.pic, reply: m.reply, otp: otpHit ? otpHit.code : '', long: !!otpHit, urgent: !!otpHit };     // a login code cannot wait
   if (!n.title && !n.body) return;
+  noteApp(n);
+  if (ruleOf(n).mode === 'off') return;    // the person does not want this app here at all
   addHistory(n);
   if (m.old) return;                       // it was already waiting in the notification center
   if (st.stackOpen && st.stackKind === 'notifs') { bump(); return; }    // the list is open: it simply appears on top
   st.unseen++; updateBadge();
+  if (appMuted(n) && !n.urgent) return;
   showNotif(n);
 }
 $('#stack-clear').addEventListener('click', () => {
@@ -1641,36 +1912,35 @@ window.qazi.onHelper((m) => {
   else if (m.t === 'notifGone') dropHistory(String(m.id));
   else if (m.t === 'cover') {
     const was = st.full; st.covered = !!m.covered; st.full = !!m.full; render();
-    if (was && !st.full) {
-      const n = st.missed; st.missed = 0;
-      if (n) showNotif({ app: 'While you were busy', title: n + (n === 1 ? ' notification' : ' notifications'), body: 'click to see them', action: 'inbox' });
-      st.later.splice(0).forEach(showNotif);
-    }
+    if (was && !st.full) catchUp();
   }
   else if (m.t === 'bt') {
     if (!st.deviceAlerts) return;
     const audio = /bud|pod|head|ear|speaker|sound|audio|jbl|sony|bose|beats|wh-|wf-|anker|jabra/i.test(m.name);
-    showHud(audio ? 'headphones' : 'bluetooth', m.name, m.on ? 'Connected' : 'Disconnected', 2600, m.on ? 'blue pop' : 'faded', { ambient: true });
+    showHud(audio ? 'headphones' : 'bluetooth', m.name, m.on ? 'Connected' : 'Disconnected', 2600, m.on ? 'blue pop' : 'faded', { ambient: true, news: true });
   }
   else if (m.t === 'update') {
     st.update = m.version; syncToolStates();
     showNotif({ app: 'Update', title: 'Version ' + m.version + ' is ready', body: 'click to install now (it also installs by itself when you step away)', action: 'update', long: true });
     if (st.stackOpen && st.stackKind === 'settings') renderStack();
   }
-  else if (m.t === 'updated') showNotif({ app: 'Update', title: 'Peeky was updated to ' + m.version, body: "click to see what's new", action: 'whatsnew', version: m.version, long: true });
+  else if (m.t === 'access') { const no = m.notif === false; if (no !== !!st.noNotifs) { st.noNotifs = no; if (st.stackOpen && st.stackKind === 'settings' && setTab === 'alerts') renderStack(); } }
+  else if (m.t === 'updated') setTimeout(() => { if (!newsDue) showNotif({ app: 'Update', title: 'Peeky was updated to ' + m.version, body: "click to see what's new", action: 'whatsnew', version: m.version, long: true }); }, 3000);
   else if (m.t === 'net') {
     const was = st.net; st.net = { online: !!m.online, vpn: m.vpn || '', proxy: !!m.proxy }; paintStatus();
     if (m.first) return;
-    const quietly = { ambient: true };
+    const quietly = { ambient: true, news: true };
     if (was.online !== st.net.online) showHud(st.net.online ? 'wifi' : 'wifioff', 'Internet', st.net.online ? 'Back online' : 'No connection', 2800, st.net.online ? 'green pop' : 'red pop', quietly);
     else if (was.vpn !== st.net.vpn) showHud('shield', 'VPN', st.net.vpn ? 'On · ' + st.net.vpn : 'Off', 2600, st.net.vpn ? 'green pop' : 'faded', quietly);
     else if (was.proxy !== st.net.proxy) showHud('shield', 'Proxy', st.net.proxy ? 'On' : 'Off', 2200, st.net.proxy ? 'green pop' : 'faded', quietly);
   }
   else if (m.t === 'sensors') {
-    const was = st.sensors; st.sensors = { mic: m.mic || [], cam: m.cam || [] }; paintStatus();
-    if (st.sensors.cam.length && !was.cam.length) showHud('cam', 'Camera', 'in use · ' + st.sensors.cam[0], 2600, 'green pop', { ambient: true });
-    else if (st.sensors.mic.length && !was.mic.length) showHud('mic', 'Microphone', 'in use · ' + st.sensors.mic[0], 2600, 'amber pop', { ambient: true });
+    const was = st.sensors; st.sensors = { mic: (m.mic || []).filter((x) => !/^peeky/i.test(x)), cam: m.cam || [] }; paintStatus();      // its own recording is no news
+    if (st.sensors.cam.length && !was.cam.length) showHud('cam', 'Camera', 'in use · ' + st.sensors.cam[0], 2600, 'green pop', { ambient: true, news: true });
+    else if (st.sensors.mic.length && !was.mic.length) showHud('mic', 'Microphone', 'in use · ' + st.sensors.mic[0] + (st.mic.has && !st.mic.mute ? ' · click to mute' : ''), 3200, 'amber pop', { ambient: true, news: true, act: st.mic.has && !st.mic.mute ? toggleMic : null });
+    paintMic();
   }
+  else if (m.t === 'mic') { st.mic = { has: !!m.has, mute: !!m.mute }; paintMic(); }
   else if (m.t === 'vol') {
     if (Date.now() - st.volLocalAt < 1000) return;       // echo of our own scrolling
     const v = Math.round(m.level * 100);
@@ -1681,11 +1951,152 @@ window.qazi.onHelper((m) => {
   }
 });
 
+// ---- the microphone, off for every program at once (a call on any app), and it is always visible that it is off
+// ---- the screen recorder. The pill is left out of the video, so its buttons and notifications can stay in sight.
+const recView = views.rec, recRuns = () => ['on', 'paused', 'saving'].includes(st.rec.mode);
+let recT = 0;
+const recTime = () => { const r = st.rec, s = Math.floor((r.ms + (r.mode === 'on' && r.live ? performance.now() - r.at : 0)) / 1000), h = Math.floor(s / 3600); return (h ? h + ':' + pad(Math.floor(s / 60) % 60) : Math.floor(s / 60)) + ':' + pad(s % 60); };
+const REC_SRC = { mic: ['#rc-mic', 'Microphone', 'recMic', 'recMicDev', 'mic', 'micoff'], sound: ['#rc-snd', "Computer's sound", 'recSound', 'recSoundDev', 'volume', 'muted'] };
+// why the microphone brings nothing: what is said, what a click does about it
+const REC_NOTES = {
+  off: ['Microphone is off', 'click to turn it on', () => toggleMic()],
+  denied: ['Windows blocks the microphone', 'click to open the setting', () => window.qazi.action('micprivacy')],
+  asking: ['Windows asks about the microphone', 'answer its question', () => window.qazi.action('micprivacy')],
+  none: ['No microphone found', 'click to choose one', () => recMenu('mic')],
+  silent: ['No sound from the microphone', 'click to choose another', () => recMenu('mic')],
+};
+function paintRec() {
+  const r = st.rec, note = r.mode === 'setup' && REC_NOTES[r.note], l = $('#rc-label'); recView.dataset.mode = r.mode;
+  l.textContent = note ? note[0] : r.mode === 'setup' ? 'Record screen' : r.mode === 'count' ? r.n : r.mode === 'saving' ? 'Saving…' : recTime();
+  l.classList.toggle('warn', !!note); l.title = note ? note[1] : '';
+  for (const k of ['mic', 'sound']) {
+    const [sel, what, , , icon, off] = REC_SRC[k], el = $(sel), d = r[k + 'Dev'];
+    el.classList.toggle('off', !r[k]); setIcon(el, r[k] ? icon : off);
+    el.title = what + (d ? ' (' + d.name + ')' : '') + (r[k] ? ': recorded, click to leave it out' : ': not recorded, click to add it') + '. Right-click to choose the device';
+  }
+  $('#rc-dir').title = 'Open the folder of the recordings. Right-click to choose another';
+  setIcon($('#rc-pause'), r.mode === 'paused' ? 'play' : 'pause'); $('#rc-pause').title = r.mode === 'paused' ? 'Go on' : 'Pause';
+  $('#rc-go').title = r.mode === 'setup' ? 'Start in 3 seconds' : 'Stop and save';
+  setIcon($('#rc-x'), r.mode === 'setup' ? 'close' : 'more'); $('#rc-x').title = r.mode === 'setup' ? 'Close' : 'Menu (the recording goes on)';
+}
+function recMode(mode) { if (st.rec.mode !== mode) { st.rec.mode = mode; syncToolStates(); } paintRec(); recListen(); render(); }
+// What the two switches hear, live: they fill up with it, also before anything is recorded. A microphone that gives
+// nothing at all (a capture card, one that is switched off on its own body) is said then, not found out afterwards.
+let recEar = '';
+const recFresh = () => { const r = st.rec; r.since = performance.now(); r.heard = false; r.note = ''; };
+function recListen() {
+  const r = st.rec;
+  if (r.mode === 'setup' && (st.hover || st.ctxOpen)) r.earUntil = Date.now() + 15000;      // a card that was left open does not keep the microphone open
+  const want = (r.mode === 'count' || (r.mode === 'setup' && Date.now() < r.earUntil)) && (r.mic || r.sound) ? r.mic + ' ' + r.sound : '';
+  if (want === recEar) return;
+  if (!recEar) recFresh();
+  recEar = want; window.qazi.rec(want ? 'listen' : 'hush', r.sound, r.mic);
+  if (!want && !recRuns()) for (const k in REC_SRC) $(REC_SRC[k][0]).style.setProperty('--lv', 0);
+}
+window.qazi.onRecLevel((m) => {
+  const r = st.rec; if (!r.mode || r.mode === 'saving') return;
+  for (const k in REC_SRC) $(REC_SRC[k][0]).style.setProperty('--lv', typeof m[k] === 'number' ? clamp((m[k] + 56) / 46, 0, 1).toFixed(2) : 0);
+  if (m.mic > -100 && performance.now() - r.since > 500) r.heard = true;      // not the last breath of the device before it
+  const note = !r.mic || r.heard ? '' : REC_NOTES[m.mic] ? m.mic : performance.now() - r.since < (r.mode === 'on' ? 9000 : 5000) ? r.note : st.mic.mute ? 'off' : 'silent';
+  if (note === r.note) return;
+  r.note = note; paintRec(); render();
+  if (note && r.mode === 'on') showHud('micoff', REC_NOTES[note][0], REC_NOTES[note][1], 5000, 'amber pop', { act: REC_NOTES[note][2] });
+});
+// right-click on a switch: which device it records; on the folder: which one it is
+async function recMenu(k, x, y, view) {
+  const r = st.rec, more = ['sep', { icon: 'gear', label: 'Recorder settings…', run: openRecSettings }];
+  let items = [{ icon: 'folder', label: 'Open the folder', run: () => window.qazi.recPlace('open') }, { icon: 'edit', label: 'Choose another folder…', run: () => window.qazi.recPlace('pick') }, ...more];
+  if (k !== 'dir') {
+    const [, what, key, devKey, icon] = REC_SRC[k], list = ((await window.qazi.recDevices()) || {})[k] || [], now = r[k + 'Dev'];
+    const item = (on, label, hint, d) => ({ icon: on ? 'check' : icon, label, key: hint, tone: on ? 'accent' : '', run: () => {
+      r[k + 'Dev'] = d; window.qazi.setSetting(devKey, d);
+      if (k === 'mic') recFresh();
+      if (r[k]) { paintRec(); render(); } else if (view === 'rec') recSwitch(k, key);
+    } });
+    items = [{ header: what }, item(!now, 'Same as Windows', '', null), 'sep', ...list.map((d) => item(!!now && now.id === d.id, d.name, d.usual ? 'default' : '', { id: d.id, name: d.name }))];
+    if (now && !list.some((d) => d.id === now.id)) items.push(item(true, now.name, 'not there', now));
+    if (view === 'rec') items.push(...more);
+  }
+  if (x === undefined || view === 'rec') { const b = island.getBoundingClientRect(); x = x === undefined ? b.left + b.width / 2 - 120 : x - 30; y = b.bottom + 8; view = 'rec'; }      // under the pill: the switches stay in sight and show what they hear
+  openCtx(x, y, items, view, true);
+}
+function openRecSettings() { setTab = 'rec'; st.holdUntil = st.revealUntil = Date.now() + 8000; setStack(true, 'settings'); renderStack(); }
+function recOpen() {
+  if (!st.canRecord) return;
+  setStack(false); st.manual = null;
+  if (!st.rec.mode) { st.rec.ms = 0; st.rec.earUntil = Date.now() + 15000; recMode('setup'); window.qazi.rec('ready'); } else render();
+  st.stickUntil = Date.now() + 5000;
+}
+function recCount(n) {
+  clearTimeout(recT);
+  if (n === 0) { recStart(); return; }
+  st.rec.n = n; recMode('count');
+  const l = $('#rc-label'); l.style.animation = 'none'; void l.offsetWidth; l.style.animation = '';
+  recT = setTimeout(() => recCount(n - 1), 1000);
+}
+// the recorder gets ready while the numbers run, so it begins the moment they end; the time runs only once it says so
+async function recBegin() {
+  recCount(3);
+  if (!(await window.qazi.rec('start', st.rec.sound, st.rec.mic))) { clearTimeout(recT); recMode(''); showHud('rec', 'Could not start', '', 2600, 'red'); }
+}
+function recStart() {
+  const r = st.rec; r.ms = 0; r.live = false; recMode('on'); window.qazi.rec('sound', r.sound, r.mic); window.qazi.rec('go');
+  if (!r.heard) recFresh();      // still nothing from the microphone some seconds into it: that is said, also if it was said before
+  if (st.recHide) st.stickUntil = st.holdUntil = 0;
+}
+function recSwitch(k, key) {
+  st.rec[k] = !st.rec[k]; window.qazi.setSetting(key, st.rec[k]);
+  if (k === 'mic') recFresh();
+  if (recRuns()) window.qazi.rec('sound', st.rec.sound, st.rec.mic);
+  paintRec(); recListen(); render();
+}
+$('#rc-snd').addEventListener('click', () => recSwitch('sound', 'recSound'));
+$('#rc-mic').addEventListener('click', () => recSwitch('mic', 'recMic'));
+$('#rc-dir').addEventListener('click', () => window.qazi.recPlace('open'));
+$('#rc-label').addEventListener('click', () => { const n = st.rec.mode === 'setup' && REC_NOTES[st.rec.note]; if (n) n[2](); });
+$('#rc-pause').addEventListener('click', () => window.qazi.rec(st.rec.mode === 'paused' ? 'resume' : 'pause'));
+$('#rc-go').addEventListener('click', (e) => { e.stopPropagation(); if (st.rec.mode === 'setup') recBegin(); else recStop(); });
+$('#rc-x').addEventListener('click', () => { if (st.rec.mode === 'setup') { recMode(''); return; } st.manual = 'tools'; st.enteredAt = 0; render(); });
+recView.addEventListener('click', () => { if (st.rec.mode === 'count') { clearTimeout(recT); window.qazi.rec('stop'); recMode('setup'); } });      // a click calls the countdown off
+function recStop() { if (st.rec.mode === 'on' || st.rec.mode === 'paused') { st.rec.ms += st.rec.mode === 'on' && st.rec.live ? performance.now() - st.rec.at : 0; recMode('saving'); window.qazi.rec('stop'); } }
+setInterval(() => { if (st.rec.mode === 'on') $('#rc-label').textContent = recTime(); else if (st.rec.mode) recListen(); }, 250);
+window.qazi.onRec((m) => {
+  if (m.state === 'off') return;      // called off during the countdown
+  if (m.state === 'done') {
+    recMode(''); setShelf(m.shelf); if (m.kept) st.heldHidden = false;
+    st.rec.ms = m.ms;
+    showHud('check', m.why ? 'Stopped: ' + m.why : 'Video saved', recTime() + ' · ' + sizeText(m.size) + (m.kept ? '' : ' · click to show it'), 4000, m.why ? 'amber pop' : 'green pop', { act: () => window.qazi.recPlace('last') }); emote('happy', 1200);
+    if (m.kept && !st.settings.recHint) setTimeout(() => {      // the first one that waits on the pill: say once that it need not
+      if (!st.shelf.some((f) => f.path === m.path)) return;
+      showNotif({ app: 'Tip', glyph: 'folder', title: 'Your video waits here', body: 'Settings can save it to the folder only', action: 'recset', long: true });
+      window.qazi.setSetting('recHint', true);
+    }, 4300);
+  } else if (m.state === 'failed') { clearTimeout(recT); recMode(''); showHud('rec', 'Could not record', m.why || '', 5000, 'red'); }
+  else if (!(st.rec.mode === 'saving' && m.state !== 'saving')) { st.rec.ms = m.ms; st.rec.at = performance.now(); st.rec.live = true; recMode(m.state); }
+});
+
+function paintMic() {
+  const on = st.mic.has && st.mic.mute;
+  const chip = $('#i-mic'); if (chip.dataset.on !== String(on)) { chip.dataset.on = String(on); chip.innerHTML = on ? svg('micoff') : ''; }
+  const b = $('#t-mic'); setIcon(b, on ? 'micoff' : 'mic'); b.classList.toggle('cut', on); b.title = on ? 'Microphone is off: click to turn it on (Ctrl+Alt+M)' : 'Mute the microphone for every program (Ctrl+Alt+M)';
+  b.classList.toggle('hidden', !on && !st.sensors.mic.length);
+  paintStatus(); render();
+}
+async function toggleMic() {
+  if (!st.mic.has) { showHud('micoff', 'No microphone', '', 1800, 'faded'); return; }
+  const now = await window.qazi.setMic(!st.mic.mute);
+  if (now === null) { showHud('mic', 'Could not reach the microphone', '', 2200, 'red'); return; }
+  st.mic.mute = now; paintMic();
+  showHud(now ? 'micoff' : 'mic', now ? 'Microphone is off' : 'Microphone is on', now ? 'for every program' : '', 2000, now ? 'red pop' : 'green pop');
+}
+$('#i-mic').addEventListener('click', (e) => { e.stopPropagation(); toggleMic(); });
+window.qazi.onLayout((r) => { showHud('keyb', r.title, r.text, r.ok ? 1900 : 2600, r.ok ? 'green pop' : 'faded'); });
+
 // Small standing signs: a dot in the corner of the pill while the microphone (amber) or the camera (green) is in
 // use or the internet is gone (red), and a word in the menu while a VPN or proxy is on.
 function paintStatus() {
   const d = $('#dots'), s = st.sensors, n = st.net;
-  d.innerHTML = (s.cam.length ? '<i class="cam"></i>' : '') + (s.mic.length ? '<i class="mic"></i>' : '') + (n.online ? '' : '<i class="off"></i>');
+  d.innerHTML = (s.cam.length ? '<i class="cam"></i>' : '') + (st.mic.has && st.mic.mute ? '<i class="mic cut"></i>' : s.mic.length ? '<i class="mic"></i>' : '') + (n.online ? '' : '<i class="off"></i>');
   d.title = [s.cam.length ? 'Camera: ' + s.cam.join(', ') : '', s.mic.length ? 'Microphone: ' + s.mic.join(', ') : '', n.online ? '' : 'No internet'].filter(Boolean).join(' · ');
   const tn = $('#t-net');
   tn.textContent = !n.online ? 'Offline' : n.vpn ? 'VPN' : n.proxy ? 'Proxy' : '';
@@ -2397,6 +2808,7 @@ function tick() {
   it.textContent = timer.running ? mmss(left) : hm;
   it.classList.toggle('count', timer.running);
   views.idle.classList.toggle('faceon', st.face === 'eyes' && !timer.running);
+  checkQuiet();
   paintIdlePower();
   $('#t-time').textContent = hm;
   const dt = dateText(d), td = $('#t-date');
@@ -2417,7 +2829,7 @@ if (navigator.getBattery) {
     b.addEventListener('chargingchange', () => {       // charger plugged in / pulled out
       if (!st.deviceAlerts) return;
       const pct = Math.round(b.level * 100) + '%';
-      if (b.charging) showHud('bolt', 'Charging', pct, 2600, 'green pop', { ambient: true }); else showHud('plug', 'On battery', pct, 2400, 'faded', { ambient: true });
+      if (b.charging) showHud('bolt', 'Charging', pct, 2600, 'green pop', { ambient: true, news: true }); else showHud('plug', 'On battery', pct, 2400, 'faded', { ambient: true, news: true });
     });
     const paint = () => {
       const pct = Math.round(b.level * 100);
@@ -2437,6 +2849,8 @@ function runTool(a) {
     if (st.heldHidden) { st.heldHidden = false; setStack(false); st.manual = null; render(); return; }      // back to the files on the pill
     setStack(!(st.stackOpen && st.stackKind === 'files'), 'files'); return;
   }
+  if (a === 'mic') { toggleMic(); return; }
+  if (a === 'rec') { recOpen(); return; }
   if (a === 'mon') { setStack(!(st.stackOpen && st.stackKind === 'mon'), 'mon'); return; }
   if (a === 'timer') { setStack(false); st.manual = 'timer'; st.stickUntil = Date.now() + 5000; render(); return; }      // the pill shrinks away from the pointer: wait for it
   if (a === 'settings') { setStack(!(st.stackOpen && st.stackKind === 'settings'), 'settings'); return; }
@@ -2454,6 +2868,7 @@ $$('[data-act]').forEach((b) => b.addEventListener('click', () => runTool(b.data
 
 // ------------------------------------------------------------ timer
 function beep() {
+  if (recHears()) return;
   try {
     const ctx = new AudioContext();
     [0, 0.22, 0.44, 0.9, 1.12, 1.34].forEach((t, i) => {
@@ -2678,6 +3093,14 @@ function buildCmdList(raw) {
     }
   }
 
+  // 3b. Mute alerts: "mute 45m", "quiet 1h", "سکوت ۴۵ دقیقه", "mute off"
+  const qm = /^(?:mute|quiet|dnd|silence|سکوت|بی\s*صدا|بی\u200cصدا|ناتیف|اعلان)\s+(.+)$/i.exec(qn);
+  if (qm) {
+    const secs = C.parseDurationSeconds(qm[1]);
+    if (quiet() && /^(off|stop|cancel|on|لغو|روشن|تمام)$/i.test(qm[1].trim())) push({ icon: 'bell', title: 'Turn alerts on', sub: 'Muted ' + untilText(st.quietUntil), tag: 'Alerts', run: () => muteAlerts(0) });
+    else if (secs >= 60 && secs <= 86400) push({ icon: 'belloff', title: 'Mute alerts ' + untilText(Date.now() + secs * 1000), sub: 'Codes, timers and reminders still show', tag: 'Alerts', run: () => muteAlerts(Date.now() + secs * 1000) });
+  }
+
   // 4. Quick Note / Reminder: "n ...", "note ...", "یادداشت ...", "یادآور ..."
   const nm = /^(?:n|note|rem|remind|یادداشت|یادآور)\s+(.+)$/i.exec(qn);
   if (nm) {
@@ -2747,6 +3170,12 @@ function buildCmdList(raw) {
     { id: 'settings', icon: 'gear', title: 'Settings', sub: 'Themes, alerts, shortcuts & toolbar', keys: 'settings preferences تنظیمات', tag: 'Prefs', noRestore: true, run: () => { st.holdUntil = Date.now() + 5000; setStack(true, 'settings'); } },
     { id: 'lock', icon: 'lock', title: 'Lock PC', sub: 'Lock Windows screen now', keys: 'lock screen قفل سیستم', tag: 'Power', tagCls: 'pwr', noRestore: true, run: () => window.qazi.powerNow('lock') },
     { id: 'sleepnow', icon: 'moon', title: 'Sleep PC Now', sub: 'Put computer to sleep immediately', keys: 'sleep suspend خواب الان', tag: 'Power', tagCls: 'pwr', noRestore: true, run: () => window.qazi.powerNow('sleep') },
+    quiet()
+      ? { id: 'alerts', icon: 'bell', title: 'Turn Alerts On', sub: 'Muted ' + untilText(st.quietUntil), keys: 'mute unmute quiet alerts notifications dnd سکوت ناتیف اعلان', tag: 'Alerts', run: () => muteAlerts(0) }
+      : { id: 'alerts', icon: 'belloff', title: 'Mute Alerts for 1 Hour', sub: 'Or type a time: mute 45m', keys: 'mute quiet alerts notifications dnd silence سکوت ناتیف اعلان', tag: 'Alerts', run: () => muteAlerts(Date.now() + 3600000) },
+    ...(st.canRecord ? [recRuns() ? { id: 'rec', icon: 'rec', title: 'Stop Recording', sub: 'Saves the video', keys: 'record stop screen video ضبط توقف', tag: 'Tool', run: recStop } : { id: 'rec', icon: 'rec', title: 'Record Screen', sub: 'With or without sound', keys: 'record recorder screen video ضبط صفحه فیلم ویدیو', tag: 'Tool', run: recOpen }] : []),
+    { id: 'mic', icon: st.mic.mute ? 'mic' : 'micoff', title: st.mic.mute ? 'Turn Microphone On' : 'Mute Microphone', sub: 'For every program (Ctrl+Alt+M)', keys: 'mic microphone mute call میکروفون میکروفن قطع', tag: 'Audio', run: toggleMic },
+    { id: 'layout', icon: 'keyb', title: 'Fix Keyboard Language', sub: 'sghl → سلام · the selected text, or the line (Ctrl+Alt+K)', keys: 'keyboard language layout fix persian farsi کیبورد زبان فارسی تصحیح', tag: 'Tool', run: () => setTimeout(() => window.qazi.action('layout'), 350) },
     { id: 'mute', icon: 'muted', title: st.mute ? 'Unmute Audio' : 'Mute Audio', sub: 'Toggle system mute', keys: 'mute unmute sound audio سایلنت بیصدا صدا', tag: 'Audio', run: () => window.qazi.toggleMute() },
     { id: 'bin', icon: 'trash', title: 'Empty Recycle Bin', sub: 'Permanently empty Windows Recycle Bin', confirm: 'Press Enter again — this cannot be undone', keys: 'empty recycle bin trash سطل زباله', tag: 'System', run: async () => { const ok = await window.qazi.powerNow('empty_bin'); showHud('trash', 'Recycle Bin', ok ? 'emptied' : 'already empty', 1900, ok ? 'green' : 'faded'); } },
   ];
@@ -3720,7 +4149,8 @@ function renderPower() {
 const SETTINGS = {
   autoStart: ['toggle', 'Start with Windows'],
   autoUpdate: ['toggle', 'Update automatically', 'Installs when you step away'],
-  noteHotkey: ['toggle', 'Keyboard shortcuts', 'Ctrl+Alt + Space / N / T / P / Q'],
+  noteHotkey: ['toggle', 'Keyboard shortcuts', 'Ctrl+Alt + Space / N / T / P / Q / K / M'],
+  news: ['button', "What's new", '', 'Show me'],
   tour: ['button', 'What Peeky can do', '', 'Show me'],
   iconSize: ['seg', 'Icon size', '', [['normal', 'Normal'], ['large', 'Large']]],
   musicReact: ['toggle', 'Theme moves with music', 'The animated themes'],
@@ -3741,16 +4171,22 @@ const SETTINGS = {
   clipHistory: ['toggle', 'Clipboard history'],
   smartCopy: ['toggle', 'Smart copy', 'Links, sums and dates become one click'],
   beamDir: ['button', 'Files from your phone go to', '', ''],
+  recDir: ['button', 'Recordings go to', 'Click to choose another folder', ''],
+  recKeep: ['toggle', 'Keep the video on the pill', 'To drag it out. Off: only saved in the folder'],
+  recHide: ['toggle', 'Hide the pill while recording', 'Rest the pointer at the top edge to bring it back'],
+  recMicDev: ['button', 'Microphone', '', ''],
+  recSoundDev: ['button', "Computer's sound", '', ''],
 };
 const SETTINGS_TABS = [
-  ['general', 'gear', 'General', ['autoStart', 'autoUpdate', 'noteHotkey', 'tour']],
+  ['general', 'gear', 'General', ['autoStart', 'autoUpdate', 'noteHotkey', 'tour', 'news']],
   ['toolbar', 'branch', 'Toolbar', []],
   ['look', 'drop', 'Look', ['iconSize', 'musicReact', 'visuals', 'calendar']],      // under "More"; themes and eyes are cards
   ['pill', 'eye', 'Behaviour', ['autoHide', 'hideVideo', 'smallPlayer', 'notifSeconds', 'dnd']],
   ['alerts', 'bell', 'Alerts', ['otpDetect', 'deviceAlerts', 'downloadAlerts', 'netAlerts', 'sensorDot', 'copyPreview']],
+  ['rec', 'rec', 'Recorder', ['recDir', 'recKeep', 'recHide', 'recMicDev', 'recSoundDev']],
   ['tools', 'tray', 'Tools', ['shelf', 'clipHistory', 'smartCopy', 'beamDir']],
 ];
-let setTab = 'general', lookTab = 'theme';      // the section, and the part of "Look" that is open
+let setTab = 'general', lookTab = 'theme', alertTab = 'main';      // the section, and the part of "Look" that is open
 
 // ---- the Look section: every theme and pair of eyes shown as a small pill, so the choice is what you will see
 function faceEl(eyes) {
@@ -3802,14 +4238,120 @@ function paintLook() {
     b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
   }
 }
-function renderLook(pane, s) {
+function partSeg(parts, now, pick) {
   const seg = document.createElement('div'); seg.className = 'seg lk-seg';
-  for (const [id, text] of [['theme', 'Theme'], ['eyes', 'Eyes'], ['more', 'More']]) {
-    const bt = document.createElement('button'); bt.textContent = text; if (id === lookTab) bt.className = 'on';
-    bt.addEventListener('click', () => { lookTab = id; renderStack(); render(); });
+  for (const [id, text] of parts) {
+    const bt = document.createElement('button'); bt.textContent = text; if (id === now) bt.className = 'on';
+    bt.addEventListener('click', () => { pick(id); renderStack(); render(); });
     seg.appendChild(bt);
   }
-  pane.appendChild(seg);
+  return seg;
+}
+// ---- the Alerts section: what is shown, how it looks, how it sounds, and which app does what
+const NOTIF_LOOKS = [['line', 'Line', 'One line on the pill'], ['drip', 'Drop', 'Falls out of the pill, opens into a card with buttons'], ['peek', 'Glance', 'Only who it is from; point at it to read']];
+function renderAlerts(pane, s) {
+  pane.appendChild(partSeg([['main', 'Alerts'], ['look', 'Look'], ['sound', 'Sound'], ['apps', 'Apps']], alertTab, (id) => { alertTab = id; }));
+  const btn = (text, fn) => { const b = document.createElement('button'); b.className = 'go'; b.textContent = text; b.addEventListener('click', fn); return b; };
+  if (alertTab === 'main') {
+    if (st.noNotifs) {
+      const row = document.createElement('div'); row.className = 'srow'; row.innerHTML = '<div class="lbl"><b>Windows hides notifications from Peeky</b><span>Switch Peeky on in the list that opens</span></div>';
+      row.appendChild(btn('Allow', () => window.qazi.action('notifprivacy'))); pane.appendChild(row);
+    }
+    pane.appendChild(muteBar());
+    for (const key of SETTINGS_TABS.find((t) => t[0] === 'alerts')[3]) pane.appendChild(settingRow(key, s));
+  } else if (alertTab === 'look') {
+    for (const [id, name, text] of NOTIF_LOOKS) {
+      const b = document.createElement('button'); b.className = 'nl-card'; b.dataset.look = id;
+      b.innerHTML = `<span class="nl-pic nl-${id}"><i></i><i></i></span><span class="lbl"><b>${name}</b><span>${text}</span></span>`;
+      b.addEventListener('click', () => window.qazi.setSetting('notifStyle', id));
+      pane.appendChild(b);
+    }
+    const foot = document.createElement('div'); foot.className = 'al-foot'; foot.appendChild(btn('Try it', trySample)); pane.appendChild(foot);
+  } else if (alertTab === 'sound') {
+    const g = document.createElement('div'); g.className = 'lk-grid snd';
+    for (const [id, name] of [['off', 'Off'], ...Object.entries(SOUNDS).map(([k, v]) => [k, v[0]])]) {
+      const b = document.createElement('button'); b.className = 'lk-card'; b.dataset.sound = id; b.innerHTML = svg(id === 'off' ? 'muted' : 'volume') + '<span></span>'; b.lastChild.textContent = name;
+      b.addEventListener('click', () => { window.qazi.setSetting('notifSound', id); playSound(id); });
+      g.appendChild(b);
+    }
+    pane.appendChild(g);
+    const row = document.createElement('div'); row.className = 'srow'; row.innerHTML = '<div class="lbl"><b>Loudness</b><span>On top of the volume of Windows</span></div>';
+    const seg = document.createElement('div'); seg.className = 'seg'; seg.dataset.level = '1';
+    for (const [v, t] of [['low', 'Soft'], ['mid', 'Normal'], ['high', 'Loud']]) { const b = document.createElement('button'); b.textContent = t; b.dataset.v = v; b.addEventListener('click', () => { window.qazi.setSetting('soundLevel', v); st.soundLevel = v; playSound(SOUNDS[st.sound] ? st.sound : 'drop'); }); seg.appendChild(b); }
+    row.appendChild(seg); pane.appendChild(row);
+    const hint = document.createElement('div'); hint.className = 'al-hint'; hint.textContent = "If you hear two sounds, turn off Windows' own banners in Behaviour."; pane.appendChild(hint);
+  } else renderApps(pane);
+}
+const MODES = [['', 'As usual'], ['silent', 'No sound'], ['off', 'Not at all']];
+const modeText = (r) => ((r.until || 0) > Date.now() ? 'Muted ' + untilText(r.until) : r.mode ? (SOUNDS[r.mode] ? SOUNDS[r.mode][0] : MODES.find((m) => m[0] === r.mode)[1]) : 'As usual');
+let appOpen = '';
+function renderApps(pane) {
+  const list = Object.entries(st.appRules).sort((a, b) => (b[1].mode ? 1 : 0) - (a[1].mode ? 1 : 0) || b[1].seen - a[1].seen);
+  if (!list.length) { const e = document.createElement('div'); e.className = 'al-hint'; e.textContent = 'Every app that sends a notification shows up here, and can then be silenced, switched off or given its own sound.'; pane.appendChild(e); return; }
+  for (const [k, r] of list) {
+    const n = { key: k, app: r.name }, known = st.history.find((h) => keyOf(h) === k && h.icon);
+    const row = document.createElement('div'); row.className = 'ap-row' + (appOpen === k ? ' open' : ''); row.dataset.app = k;
+    const head = document.createElement('button'); head.className = 'ap-head';
+    const ic = document.createElement('span'); ic.className = 'ic'; paintIcon(ic, { app: r.name, icon: known && known.icon });
+    const nm = document.createElement('b'); nm.textContent = r.name; const m = document.createElement('span'); m.className = 'dim'; m.textContent = modeText(r);
+    if (r.mode || r.until > Date.now()) m.classList.add('set');
+    head.append(ic, nm, m); head.addEventListener('click', () => { appOpen = appOpen === k ? '' : k; renderStack(); });
+    row.appendChild(head);
+    if (appOpen === k) {
+      const box = document.createElement('div'); box.className = 'ap-opts';
+      const add = (text, on, fn) => { const b = document.createElement('button'); b.textContent = text; b.classList.toggle('on', on); b.addEventListener('click', () => { fn(); renderStack(); }); box.appendChild(b); };
+      const muted = r.until > Date.now();
+      for (const [id, t] of MODES) add(t, !muted && (r.mode || '') === id, () => setRule(n, { mode: id, until: 0 }));
+      add(muted ? 'Unmute' : 'Mute 1 hour', muted, () => setRule(n, { until: muted ? 0 : Date.now() + 3600000 }));
+      for (const id of Object.keys(SOUNDS)) add(SOUNDS[id][0], !muted && r.mode === id, () => { setRule(n, { mode: id, until: 0 }); playSound(id); });
+      row.appendChild(box);
+    }
+    pane.appendChild(row);
+  }
+}
+function paintAlerts() {
+  $$('.nl-card').forEach((b) => b.classList.toggle('on', b.dataset.look === st.look));
+  $$('.lk-card[data-sound]').forEach((b) => b.classList.toggle('on', b.dataset.sound === st.sound));
+  $$('.seg[data-level] button').forEach((b) => b.classList.toggle('on', b.dataset.v === st.soundLevel));
+}
+
+// ---- what an update brought: shown once by itself to people who already had the app, and from Settings at any time
+const NEWS = '2.5';
+let newsDue = false;
+const NEWS_ROWS = [
+  ['volume', 'Notification sounds', 'Six of them. Off until you pick one', 'Choose', () => openAlerts('sound')],
+  ['spark', 'Three looks', 'A line, a drop that opens into a card, or a glance', 'Choose', () => openAlerts('look')],
+  ['belloff', 'Mute for a while', 'All alerts, or one app, for as long as you like', 'Show', () => { st.holdUntil = Date.now() + 6000; setStack(true, 'notifs'); }],
+  ['rec', 'Screen recorder', 'With or without sound. The pill is never in the video', 'Try', recOpen],
+  ['reply', 'Answer from the pill', 'For apps that allow it, such as Telegram', '', null],
+  ['keyb', 'Wrong keyboard language', 'sghl becomes سلام: press Ctrl+Alt+K after typing', '', null],
+  ['mic', 'Microphone switch', 'Off for every program at once: Ctrl+Alt+M', '', null],
+  ['wand', 'Work on files', 'Drop pictures on the pill: smaller, JPG, PDF, zip', '', null],
+];
+function renderNews() {
+  $('#stack-clear').classList.add('hidden');
+  const card = document.createElement('div'); card.className = 'news-card';
+  const top = document.createElement('div'); top.className = 'news-top'; top.innerHTML = '<span class="face" data-style="' + st.eyes + '"><i></i><i></i></span><b>New in Peeky</b>';
+  card.appendChild(top);
+  for (const [icon, title, text, act, fn] of NEWS_ROWS) {
+    const row = document.createElement('div'); row.className = 'news-row';
+    row.innerHTML = '<span class="ni">' + svg(icon) + '</span><span class="lbl"><b></b><span></span></span>';
+    row.querySelector('b').textContent = title; row.querySelector('.lbl span').textContent = text;
+    if (fn) { const b = document.createElement('button'); b.className = 'go'; b.textContent = act; b.addEventListener('click', fn); row.appendChild(b); }
+    card.appendChild(row);
+  }
+  const ok = document.createElement('button'); ok.className = 'news-ok'; ok.textContent = 'Got it'; ok.addEventListener('click', () => setStack(false)); card.appendChild(ok);
+  stackList.appendChild(card);
+}
+// not over a film, not while something else is going on
+function offerNews() {
+  if (!newsDue) return;
+  if (st.full || st.typing || st.stackOpen || st.notif) { setTimeout(offerNews, 1500); return; }
+  newsDue = false; setStack(true, 'news'); emote('happy', 1500);
+}
+
+function renderLook(pane, s) {
+  pane.appendChild(partSeg([['theme', 'Theme'], ['eyes', 'Eyes'], ['more', 'More']], lookTab, (id) => { lookTab = id; }));
   if (lookTab === 'more') { for (const key of SETTINGS_TABS.find((t) => t[0] === 'look')[3]) pane.appendChild(settingRow(key, s)); return; }
   const grid = (title, cls) => {
     const h = document.createElement('div'); h.className = 'lk-h'; h.textContent = title;
@@ -4021,10 +4563,18 @@ function renderToolbarEditor(pane, s) {
 }
 
 const toggleOn = (key, s) => (key === 'autoStart' ? !!s.autoStartOn : key === 'smallPlayer' ? s[key] === true : s[key] !== false);
-const folderName = (dir) => dir.replace(/[\\/]+$/, '').split(/[\\/]/).pop();
+const folderName = (dir, n) => dir.replace(/[\\/]+$/, '').split(/[\\/]/).slice(-(n || 1)).join('\\');
+// the buttons that name a folder or a device: what they say, and the whole of it
+const NAMED = {
+  beamDir: (s) => (s.beamDir ? [folderName(s.beamDir), s.beamDir] : ['Ask the first time', 'The first file from the phone asks where to save']),
+  recDir: (s) => [folderName(String(s.recFolder || ''), 2), s.recFolder],
+  recMicDev: (s) => (s.recMicDev ? [s.recMicDev.name, s.recMicDev.name] : ['Same as Windows', 'The microphone Windows uses']),
+  recSoundDev: (s) => (s.recSoundDev ? [s.recSoundDev.name, s.recSoundDev.name] : ['Same as Windows', 'The speakers Windows uses']),
+};
 // new values are written into the rows that are there: nothing is rebuilt, so nothing flickers and switches slide
 function patchSettings(s) {
   if (setTab === 'look' && lookTab !== 'more') { if (!$('.lk-card')) return false; paintLook(); return true; }
+  if (setTab === 'alerts' && alertTab !== 'main') { if (alertTab === 'apps') return $$('.ap-row').length === Object.keys(st.appRules).length; paintAlerts(); return true; }
   const rows = $$('.set-pane .srow[data-key]');
   if (!rows.length) return false;
   for (const row of rows) {
@@ -4034,7 +4584,7 @@ function patchSettings(s) {
       const now = s[key] || (key === 'iconSize' ? 'large' : a[0][0]);
       for (const bt of ctl.children) bt.classList.toggle('on', bt.dataset.v === now);
     } else if (type === 'step') ctl.querySelector('.num').textContent = clamp(Number(s[key]) || a, a, b) + unit;
-    else if (key === 'beamDir') { const dir = String(s.beamDir || ''); ctl.textContent = dir ? folderName(dir) : 'Ask the first time'; ctl.title = dir || 'The first file from the phone asks where to save'; }
+    else if (NAMED[key]) [ctl.textContent, ctl.title] = NAMED[key](s);
   }
   return true;
 }
@@ -4063,8 +4613,14 @@ function settingControl(key, s) {
     return box;
   }
   const bt = document.createElement('button'); bt.className = 'go'; bt.textContent = a;
-  if (key === 'beamDir') { const dir = String(s.beamDir || ''); bt.textContent = dir ? folderName(dir) : 'Ask the first time'; bt.title = dir || 'The first file from the phone asks where to save'; bt.classList.add('path'); }
-  bt.addEventListener('click', () => { if (key === 'tour') setStack(true, 'tour'); else if (key === 'beamDir') window.qazi.beamPickDir(); else window.qazi.action(key); });
+  if (NAMED[key]) { [bt.textContent, bt.title] = NAMED[key](s); bt.classList.add('path'); }
+  bt.addEventListener('click', () => {
+    if (key === 'tour' || key === 'news') setStack(true, key);
+    else if (key === 'beamDir') window.qazi.beamPickDir();
+    else if (key === 'recDir') window.qazi.recPlace('pick');
+    else if (key === 'recMicDev' || key === 'recSoundDev') { const b = bt.getBoundingClientRect(); recMenu(key === 'recMicDev' ? 'mic' : 'sound', b.left - 60, b.bottom + 4, null); }
+    else window.qazi.action(key);
+  });
   return bt;
 }
 function renderSettings() {
@@ -4073,6 +4629,7 @@ function renderSettings() {
   const card = document.createElement('div'); card.className = 'set-card';
   const tabs = document.createElement('div'); tabs.className = 'set-tabs';
   for (const [id, icon, name] of SETTINGS_TABS) {
+    if (id === 'rec' && !st.canRecord) continue;
     const t = document.createElement('button'); t.className = id === setTab ? 'on' : ''; t.innerHTML = svg(icon); t.appendChild(document.createTextNode(name));
     t.addEventListener('click', () => { setTab = id; renderStack(); });
     tabs.appendChild(t);
@@ -4094,16 +4651,19 @@ function renderSettings() {
     renderToolbarEditor(pane, s);
   } else if (setTab === 'look') {
     renderLook(pane, s);
+  } else if (setTab === 'alerts') {
+    renderAlerts(pane, s);
   } else {
     const tab = SETTINGS_TABS.find((t) => t[0] === setTab) || SETTINGS_TABS[0];
-    for (const key of tab[3]) pane.appendChild(settingRow(key, s));
+    for (const key of tab[3]) if (key !== 'autoUpdate' || !s.store) pane.appendChild(settingRow(key, s));
   }
   if (setTab === 'general' && !st.update) {
     const row = document.createElement('div'); row.className = 'srow';
     const l = document.createElement('div'); l.className = 'lbl'; const b = document.createElement('b'); b.textContent = 'Updates'; l.appendChild(b);
-    const h = document.createElement('span'); h.textContent = 'You have ' + (s.version || ''); l.appendChild(h);
-    const up = document.createElement('button'); up.className = 'go'; up.textContent = 'Check now';
+    const h = document.createElement('span'); h.textContent = 'You have ' + (s.version || '') + (s.store ? '. The Microsoft Store brings new ones' : ''); l.appendChild(h);
+    const up = document.createElement('button'); up.className = 'go'; up.textContent = s.store ? 'Open the Store' : 'Check now';
     up.addEventListener('click', async () => {
+      if (s.store) { window.qazi.action('storeupdates'); return; }
       up.textContent = 'Checking…';
       const r = await window.qazi.updateCheck();
       if (r.startsWith('ready')) { st.update = r.slice(6); syncToolStates(); renderStack(); return; }
@@ -4114,6 +4674,7 @@ function renderSettings() {
   card.append(tabs, pane);
   stackList.appendChild(card);
   if (setTab === 'look') paintLook();      // the cards are in the page now
+  if (setTab === 'alerts') paintAlerts();
 }
 function settingRow(key, s) {
   const [, label, hint] = SETTINGS[key];
@@ -4171,7 +4732,7 @@ window.qazi.onHotkey((what) => {
     else { st.holdUntil = Date.now() + 1500; openCmd(); }
   } else if (what === 'note' && !st.typing) {
     st.holdUntil = Date.now() + 1500; quickNote();
-  }
+  } else if (what === 'mic') toggleMic();
 });
 
 // ------------------------------------------------------------ the face
@@ -4205,7 +4766,7 @@ window.qazi.onCursor(({ x, y }) => {
 });
 
 // ------------------------------------------------------------ boot
-let hinted = false, toured = false;
+let hinted = false, toured = false, newsLooked = false;
 const applySettings = (s) => {
   if (!s) return;
   st.autoHide = s.autoHide !== false;
@@ -4219,6 +4780,9 @@ const applySettings = (s) => {
   st.iconSize = s.iconSize === 'normal' ? 'normal' : 'large';
   document.body.classList.toggle('icons-lg', st.iconSize === 'large');
   st.toolbar = C.normalizeToolbar(s.toolbar);
+  st.canRecord = s.canRecord === true;
+  if (!st.canRecord) { const no = (x) => x !== 'rec'; st.toolbar.bar = st.toolbar.bar.filter(no); st.toolbar.hidden = st.toolbar.hidden.filter(no); for (const g of st.toolbar.bar) if (g.items) g.items = g.items.filter(no); }
+  st.rec.sound = s.recSound !== false; st.rec.mic = s.recMic === true; st.rec.soundDev = s.recSoundDev || null; st.rec.micDev = s.recMicDev || null; st.recHide = s.recHide === true; paintRec();
   st.skin = ALL_SKINS.includes(s.skin) ? s.skin : 'black';
   document.body.dataset.skin = st.skin;
   document.body.classList.toggle('skin-neon', st.skin === 'neon');
@@ -4233,11 +4797,22 @@ const applySettings = (s) => {
   if (s.netAlerts === false) { st.net = { online: true, vpn: '', proxy: false }; paintStatus(); }
   st.calendar = CALENDARS.includes(s.calendar) ? s.calendar : 'gregorian';
   st.face = s.face === 'clock' ? 'clock' : 'eyes';
+  st.look = ['line', 'drip', 'peek'].includes(s.notifStyle) ? s.notifStyle : 'line';
+  st.sound = SOUNDS[s.notifSound] ? s.notifSound : 'off';
+  st.soundLevel = LOUD[s.soundLevel] ? s.soundLevel : 'mid';
+  st.appRules = s.appRules && typeof s.appRules === 'object' ? { ...s.appRules } : {};
+  $('#n-eyes').dataset.style = st.eyes;
+  const mutedTill = Number(s.quietUntil) || 0;      // kept over a restart or an update
+  if (mutedTill !== st.quietUntil) { st.quietUntil = mutedTill - Date.now() > 2 * 86400000 ? 0 : mutedTill; paintQuiet(); }
   st.settings = s; st.lastUser = s.lastUser || '';
   st.gen.len = Number(s.vaultLength) || 18; st.gen.symbols = s.vaultSymbols !== false;
   renderToolbar();
   if (st.stackOpen && st.stackKind === 'settings' && (setTab === 'toolbar' || !patchSettings(s))) { const pane = $('.set-pane'), y = pane ? pane.scrollTop : 0; renderStack(); const p2 = $('.set-pane'); if (p2) p2.scrollTop = y; }
   tick(); render();
+  if (!newsLooked) {
+    newsLooked = true;
+    if (s.newsSeen !== NEWS) { if (s.toured) { newsDue = true; setTimeout(offerNews, 2500); } else window.qazi.setSetting('newsSeen', NEWS); }      // someone new gets the tour instead
+  }
   if (!s.toured && !toured) {        // the first start: say hello and offer the list of what it can do
     toured = true;
     setTimeout(() => {
@@ -4382,5 +4957,5 @@ window.qazi.pinsCount().then((n) => { st.pinsCount = Number(n) || 0; });
 document.body.classList.add('icons-lg');
 renderToolbar();
 paintVol(); tick(); updateBadge(); paintStatus(); render();
-window.__qazi = { st, timer, showNotif, onNotif, onMedia, render, setStack, showHud, setShelf, quickNote, parseReminder, guessSite, emote, ask, tick, smart, calc, jalaliToGregorian, openCmd, renderToolbar, applyPower, levels, fake: (v) => { st.fakeLevels = v; } };   // debug hooks
+window.__qazi = { trySample, playSound, st, timer, showNotif, onNotif, onMedia, render, setStack, showHud, setShelf, quickNote, parseReminder, guessSite, emote, ask, tick, smart, calc, jalaliToGregorian, openCmd, renderToolbar, applyPower, levels, fake: (v) => { st.fakeLevels = v; } };   // debug hooks
 })();

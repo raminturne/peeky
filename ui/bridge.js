@@ -13,7 +13,7 @@ listen('drop-paths', (e) => { const done = dropWait.get(e.payload.token); if (do
 window.qazi = {
   onCursor: on('cursor'), onHelper: on('helper'), onSettings: on('settings'), onClip: on('clip'), onDownload: on('download'),
   onShelf: on('shelf'), onShelfDragging: on('shelf-dragging'), onClips: on('clips'), onLevels: on('levels'),
-  onPress: on('press'), onRelease: on('release'), onOpen: on('open'), onHotkey: on('hotkey'), onNotes: on('notes'), onVault: on('vault'), onOcr: on('ocr'), onOcrRead: on('ocr-read'), onQr: on('qr'), onPinMsg: on('pin-msg'), onPins: on('pins'), onPower: on('power'), onPowerWarn: on('power-warn'), onSpeedo: on('speedo'), onBeam: on('beam'), onMon: on('mon'), onDownloading: on('downloading'),
+  onPress: on('press'), onRelease: on('release'), onOpen: on('open'), onHotkey: on('hotkey'), onLayout: on('layout'), onRec: on('rec'), onRecLevel: on('rec-level'), onNotes: on('notes'), onVault: on('vault'), onOcr: on('ocr'), onOcrRead: on('ocr-read'), onQr: on('qr'), onPinMsg: on('pin-msg'), onPins: on('pins'), onPower: on('power'), onPowerWarn: on('power-warn'), onSpeedo: on('speedo'), onBeam: on('beam'), onMon: on('mon'), onDownloading: on('downloading'),
 
   setInteractive: (v) => quiet(invoke('set_interactive', { on: !!v })),
   setTyping: (v, restore) => invoke('set_typing', { on: !!v, restore: !!restore }).catch(() => ({})),
@@ -27,6 +27,13 @@ window.qazi = {
 
   activate: (id, aumid) => quiet(invoke('notif_act', { id: String(id), aumid: aumid || '' })),
   dismiss: (id) => quiet(invoke('notif_dismiss', { id: String(id) })),
+  reply: (id, aumid, text) => invoke('notif_reply', { id: String(id), aumid: aumid || '', text }).catch(() => false),
+  setMic: (mute) => invoke('mic_set', { mute: !!mute }).catch(() => null),
+  rec: (cmd, sound, mic) => invoke('rec', { cmd, sound: !!sound, mic: !!mic }).catch(() => false),
+  recDevices: () => invoke('rec_devices').catch(() => null),
+  recPlace: (what) => quiet(invoke('rec_place', { what })),
+  layoutConvert: (text) => invoke('layout_convert', { text }).catch(() => ''),
+  filesDo: (action, paths, kb) => invoke('files_do', { action, paths, kb: kb || 0 }).catch(() => ({ ok: false, why: 'something went wrong' })),
   clearNotifs: () => quiet(invoke('notif_clear')),
   hintShown: () => quiet(invoke('settings_set', { key: 'dndHint', value: true })),
 

@@ -75,6 +75,9 @@ pub fn cancel() -> Value {
 
 #[cfg(windows)]
 fn execute_power(action: &str) -> bool {
+    if action == "shutdown" || action == "restart" {
+        crate::rec::finish(); // a running recording is saved first
+    }
     match action {
         "shutdown" => std::process::Command::new("shutdown")
             .args(["/s", "/t", "0"])

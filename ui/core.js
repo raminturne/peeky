@@ -431,6 +431,7 @@ function parseDurationSeconds(raw, nowDate) {
 const TOOLS = [
   { id: 'cmd', icon: 'cmd', label: 'Command', title: 'Command bar (Ctrl+Alt+Space)' },
   { id: 'screenshot', icon: 'shot', label: 'Screenshot', title: 'Screenshot' },
+  { id: 'rec', icon: 'rec', label: 'Record', title: 'Record the screen' },
   { id: 'pin', icon: 'pinshot', label: 'Pin screen', title: 'Pin screenshot on top (Ctrl+Alt+P)' },
   { id: 'ocr', icon: 'scan', label: 'Text grab', title: 'Grab text from screen (Ctrl+Alt+T)' },
   { id: 'qr', icon: 'qr', label: 'QR scan', title: 'Scan QR code from screen (Ctrl+Alt+Q)' },
@@ -450,6 +451,7 @@ const DEFAULT_TOOLBAR = {
   bar: [
     'cmd',
     { id: 'capture', name: 'Capture', items: ['screenshot', 'pin', 'ocr', 'qr'] },
+    'rec',
     'clips', 'notes', 'mon', 'beam', 'vault', 'timer', 'power', 'inbox', 'settings',
   ],
   hidden: [],

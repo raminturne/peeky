@@ -2500,11 +2500,13 @@ dependencies = [
 
 [[package]]
 name = "peeky"
-version = "2.4.0"
+version = "2.5.0"
 dependencies = [
  "base64 0.22.1",
+ "crc32fast",
  "ed25519-compact",
  "image",
+ "miniz_oxide 0.8.9",
  "qrcode",
  "rqrr",
  "serde",

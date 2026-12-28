@@ -16,7 +16,7 @@ use crate::sys;
 static SETTINGS: Mutex<Option<Map<String, Value>>> = Mutex::new(None);
 const THEMES: [&str; 19] = ["black", "graphite", "paper", "sand", "smoke", "hairline", "midnight", "nebula", "crystal", "ember", "reactor", "venom", "aurora", "neon", "snow", "cloud", "water", "lava", "ice"];
 const EYES: [&str; 8] = ["classic", "dots", "lines", "robot", "pixel", "googly", "cat", "visor"];
-const BOOLS: [&str; 17] = ["smallPlayer", "autoUpdate", "musicReact", "netAlerts", "sensorDot", "smartCopy", "otpDetect", "autoHide", "hideVideo", "copyPreview", "clipHistory", "deviceAlerts", "downloadAlerts", "shelf", "visuals", "noteHotkey", "vaultSymbols"];
+const BOOLS: [&str; 21] = ["recSound", "recMic", "recKeep", "recHide", "smallPlayer", "autoUpdate", "musicReact", "netAlerts", "sensorDot", "smartCopy", "otpDetect", "autoHide", "hideVideo", "copyPreview", "clipHistory", "deviceAlerts", "downloadAlerts", "shelf", "visuals", "noteHotkey", "vaultSymbols"];
 const CALENDARS: [&str; 5] = ["gregorian", "shamsi", "shamsi-fa", "qamari", "both"];
 
 fn defaults() -> Map<String, Value> {
@@ -24,9 +24,21 @@ fn defaults() -> Map<String, Value> {
         "autoHide": true, "dndHint": false, "toured": false, "calendar": "gregorian", "hideVideo": true, "smallPlayer": false,
         "copyPreview": true, "clipHistory": true, "deviceAlerts": true, "downloadAlerts": true, "shelf": true, "visuals": true,
         "notifSeconds": 4,          // how long a notification stays on the pill
+        "quietUntil": 0,            // alerts are muted until this moment (ms since 1970); 0 = not muted
         "face": "eyes",             // what the resting pill shows: "eyes" or "clock"
         "eyes": "classic",          // the shape of the eyes, see EYES
         "noteHotkey": true,         // Ctrl+Alt+N/T/Space/P/Q global shortcuts
+        "notifStyle": "line",       // how a notification looks: one line, a drop that turns into a card, or a glance
+        "notifSound": "off",        // off until the person picks one
+        "soundLevel": "mid",
+        "recSound": true, "recMic": false, // the screen recorder's two switches, as they were last time
+        "recSoundDev": Value::Null, "recMicDev": Value::Null, // which device each one records ({ id, name }); null = the one Windows uses
+        "recDir": "",               // where the videos go; empty = Videos\Peeky
+        "recKeep": true,            // a finished video also waits on the pill, to be dragged out
+        "recHide": false,           // the pill is out of sight while the screen is recorded
+        "recHint": false,           // it was said once that finished videos need not wait on the pill
+        "appRules": {},             // per app: silent, off, its own sound, or muted until a moment
+        "newsSeen": "",             // the last "what is new" page that was closed
         "vaultLength": 18, "vaultSymbols": true, "lastUser": "", "beamDir": "",
         "skin": "black",            // the resting pill: plain black or one of the animated skins
         "musicTheme": "sky",        // what plays behind the track: "sky" (colours of the cover) or a skin
@@ -74,6 +86,11 @@ pub fn payload() -> Value {
     map.insert("autoStartOn".into(), autostart_on().into());
     map.insert("version".into(), env!("CARGO_PKG_VERSION").into());
     map.insert("appName".into(), sys::APP_NAME.into());
+    map.insert("canRecord".into(), cfg!(windows).into());
+    #[cfg(windows)]
+    map.insert("recFolder".into(), crate::rec::folder().to_string_lossy().into());
+    #[cfg(windows)]
+    map.insert("store".into(), crate::pkg::on().into()); // the Microsoft Store edition
     Value::Object(map)
 }
 pub fn broadcast() {
@@ -116,6 +133,32 @@ fn sanitize_toolbar(v: &Value) -> Option<Value> {
     Some(json!({ "bar": bar, "hidden": hidden }))
 }
 
+const STYLES: [&str; 3] = ["line", "drip", "peek"];
+const SOUNDS: [&str; 7] = ["off", "drop", "santur", "wood", "glass", "knock", "hush"];
+fn sanitize_rules(v: &Value) -> Option<Value> {
+    let mut out = Map::new();
+    for (key, r) in v.as_object()?.iter().take(120) {
+        let name: String = r.get("name").and_then(|x| x.as_str()).unwrap_or("").chars().take(60).collect();
+        if key.is_empty() || key.len() > 300 || name.is_empty() {
+            continue;
+        }
+        let mode = r.get("mode").and_then(|x| x.as_str()).filter(|m| *m == "silent" || *m == "off" || SOUNDS.contains(m)).unwrap_or("");
+        let num = |k: &str| r.get(k).and_then(|x| x.as_f64()).map(|n| n.clamp(0.0, 4e12) as i64).unwrap_or(0);
+        out.insert(key.clone(), json!({ "name": name, "mode": mode, "until": num("until"), "seen": num("seen") }));
+    }
+    Some(Value::Object(out))
+}
+
+/// A sound device: its id, and its name so that it can be named while it is unplugged. Null = the one Windows uses.
+fn sanitize_device(v: &Value) -> Option<Value> {
+    if v.is_null() {
+        return Some(Value::Null);
+    }
+    let id = v["id"].as_str().filter(|s| !s.is_empty() && s.len() <= 200 && s.chars().all(|c| c.is_ascii_alphanumeric() || "{}.-_".contains(c)))?;
+    let name: String = v["name"].as_str().unwrap_or("").chars().filter(|c| !c.is_control()).take(100).collect();
+    Some(json!({ "id": id, "name": name }))
+}
+
 /// A change asked for by the page: only known keys with sane values are accepted.
 pub fn apply(key: &str, value: &Value) {
     match key {
@@ -139,6 +182,38 @@ pub fn apply(key: &str, value: &Value) {
                 put(key, v.into());
             }
         }
+        "notifStyle" => {
+            if let Some(v) = value.as_str().filter(|v| STYLES.contains(v)) {
+                put(key, v.into());
+            }
+        }
+        "notifSound" => {
+            if let Some(v) = value.as_str().filter(|v| SOUNDS.contains(v)) {
+                put(key, v.into());
+            }
+        }
+        "soundLevel" => {
+            if let Some(v) = value.as_str().filter(|v| ["low", "mid", "high"].contains(v)) {
+                put(key, v.into());
+            }
+        }
+        "appRules" => {
+            if let Some(clean) = sanitize_rules(value) {
+                put(key, clean);
+            }
+        }
+        "recSoundDev" | "recMicDev" => {
+            if let Some(clean) = sanitize_device(value) {
+                put(key, clean);
+                #[cfg(windows)]
+                crate::rec::device_chosen();
+            }
+        }
+        "newsSeen" => {
+            if let Some(v) = value.as_str().filter(|v| v.len() <= 20) {
+                put(key, v.into());
+            }
+        }
         "iconSize" => {
             if let Some(v) = value.as_str().filter(|v| ["normal", "large"].contains(v)) {
                 put(key, v.into());
@@ -149,7 +224,7 @@ pub fn apply(key: &str, value: &Value) {
                 put(key, clean);
             }
         }
-        "beamDir" => {
+        "beamDir" | "recDir" => {
             if let Some(v) = value.as_str().filter(|v| std::path::Path::new(v).is_dir()) {
                 put(key, v.into());
             }
@@ -169,16 +244,21 @@ pub fn apply(key: &str, value: &Value) {
                 put(key, n.into());
             }
         }
+        "quietUntil" => {
+            if let Some(n) = value.as_f64().map(|n| n.round() as i64).filter(|n| (0..=4_000_000_000_000).contains(n)) {
+                put(key, n.into());
+            }
+        }
         "vaultLength" => {
             if let Some(n) = value.as_f64().map(|n| n.round() as i64).filter(|n| (8..=40).contains(n)) {
                 put(key, n.into());
             }
         }
-        "dndHint" | "toured" => put(key, true.into()),
+        "dndHint" | "toured" | "recHint" => put(key, true.into()),
         _ if BOOLS.contains(&key) => put(key, value.as_bool().unwrap_or(false).into()),
         _ => return,
     }
-    crate::hit::HOTKEY_WANTED.store(flag("noteHotkey"), std::sync::atomic::Ordering::SeqCst);
+    crate::hit::HOTKEY_WANTED.store(flag("noteHotkey") && sys::debug_dir().is_none(), std::sync::atomic::Ordering::SeqCst);
     broadcast();
 }
 
@@ -196,6 +276,9 @@ const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 
 #[cfg(windows)]
 pub fn autostart_on() -> bool {
+    if crate::pkg::on() {
+        return crate::pkg::autostart_on();
+    }
     unsafe {
         let mut buf = [0u16; 600];
         let mut n = (buf.len() * 2) as u32;
@@ -205,6 +288,9 @@ pub fn autostart_on() -> bool {
 }
 #[cfg(windows)]
 pub fn set_autostart(on: bool) {
+    if crate::pkg::on() {
+        return crate::pkg::set_autostart(on);
+    }
     unsafe {
         if on {
             let cmd: Vec<u16> = format!("\"{}\"", exe()).encode_utf16().chain(std::iter::once(0)).collect();
@@ -272,6 +358,10 @@ pub fn set_autostart(on: bool) {
 /// The installed copy starts with the OS unless the user switched that off. Checked on every launch, so it
 /// heals itself if an installer or a cleaner removed the entry (or the app moved to a new folder).
 pub fn ensure_autostart() {
+    #[cfg(windows)]
+    if crate::pkg::on() {
+        return; // Windows does it, and the person's choice there stands
+    }
     #[cfg(windows)]
     if packaged() {
         unsafe {

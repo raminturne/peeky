@@ -86,6 +86,7 @@ pub fn com_init() {
 pub fn data_dir() -> PathBuf {
     let dir = match debug_dir() {
         Some(d) => d.join("userdata"),
+        None if crate::pkg::on() => crate::pkg::data_dir().unwrap_or_else(|| PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join(APP_NAME)),
         None => {
             let base = PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default());
             let dir = base.join(APP_NAME);

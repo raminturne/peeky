@@ -5,10 +5,10 @@ use std::ffi::c_void;
 use std::path::Path;
 use std::sync::mpsc;
 use std::sync::OnceLock;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::json;
-use windows::core::{w, Interface, GUID, HSTRING, PCSTR};
+use windows::core::{w, Interface, GUID, HSTRING, PCSTR, PCWSTR};
 use windows::Foundation::Size;
 use windows::UI::Notifications::Management::{UserNotificationListener, UserNotificationListenerAccessStatus};
 use windows::UI::Notifications::{KnownNotificationBindings, NotificationBinding, NotificationKinds, UserNotification};
@@ -18,17 +18,18 @@ use windows::Win32::System::Com::*;
 use windows::Win32::System::Diagnostics::ToolHelp::*;
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 use windows::Win32::System::Registry::*;
-use windows::Win32::UI::Notifications::INotificationActivationCallback;
+use windows::Win32::UI::Notifications::{INotificationActivationCallback, NOTIFICATION_USER_INPUT_DATA};
 use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
 use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::media::{read_stream, wait};
-use crate::sys;
+use crate::{pkg, sys};
 
 pub struct Notifs {
     listener: Option<UserNotificationListener>,
-    ok: bool,
+    ok: bool, // Windows lets us see them
+    looked: Option<Instant>,
     seen: HashSet<u32>,
     first: bool,
     icons: HashMap<String, Option<String>>,
@@ -52,16 +53,30 @@ fn texts_of(b: &NotificationBinding) -> Vec<String> {
 impl Notifs {
     pub fn new() -> Self {
         let listener = UserNotificationListener::Current().ok();
-        let status = listener.as_ref().and_then(|l| wait(l.RequestAccessAsync(), 6000));
-        let ok = status == Some(UserNotificationListenerAccessStatus::Allowed);
-        if !ok {
-            sys::log(&format!("notification access not granted: {:?}", status.map(|s| s.0)));
+        let mut ok = false;
+        if pkg::on() {
+            pkg::ask_notifications(); // the person answers, now or later
+        } else {
+            let status = listener.as_ref().and_then(|l| wait(l.RequestAccessAsync(), 6000));
+            ok = status == Some(UserNotificationListenerAccessStatus::Allowed);
+            if !ok {
+                sys::log(&format!("notification access not granted: {:?}", status.map(|s| s.0)));
+            }
         }
-        Self { listener, ok, seen: HashSet::new(), first: true, icons: HashMap::new(), tg_seen: HashSet::new(), tg_first: true, tg_icon: None }
+        Self { listener, ok, looked: None, seen: HashSet::new(), first: true, icons: HashMap::new(), tg_seen: HashSet::new(), tg_first: true, tg_icon: None }
     }
 
+    /// What was not allowed at the start can be allowed at any time: in answer to Windows' question, or in its settings.
+    fn allowed(&mut self) -> bool {
+        if !self.ok && !self.looked.is_some_and(|t| t.elapsed() < Duration::from_secs(3)) {
+            self.looked = Some(Instant::now());
+            self.ok = self.listener.as_ref().and_then(|l| l.GetAccessStatus().ok()) == Some(UserNotificationListenerAccessStatus::Allowed);
+            sys::helper(json!({ "t": "access", "notif": self.ok }));
+        }
+        self.ok
+    }
     pub fn poll(&mut self) {
-        if !self.ok {
+        if !self.allowed() {
             return;
         }
         let Some(listener) = self.listener.clone() else { return };
@@ -109,6 +124,17 @@ impl Notifs {
                 }
             }
         }
+        // what Windows stored of it knows more: a reply box, the sender's picture, which app on the phone sent it
+        let stored = toast_payload(id as i64);
+        let from = stored.as_ref().map(|s| s.1.clone()).unwrap_or_default();
+        let reply = stored.as_ref().and_then(|s| reply_spec(&s.0)).filter(|_| activator_clsid(&aumid).is_some());
+        let pic = stored.as_ref().filter(|_| !self.first).and_then(|s| sender_picture(&s.0));
+        let (mut app, mut key) = (app, aumid.clone());
+        if from.contains("!YourPhoneNotifications_") && texts.len() > 1 {
+            // Phone Link puts the phone app's name in the first line
+            app = texts.remove(0);
+            key = from;
+        }
         let title = texts.first().cloned().unwrap_or_default();
         let body = if texts.len() > 1 { texts[1..].join(" ") } else { String::new() };
         let mut icon = None;
@@ -128,7 +154,7 @@ impl Notifs {
             }
         }
         // old = it was already in the notification center when we started: list it, don't pop it up
-        sys::helper(json!({ "t": "notif", "id": id.to_string(), "aumid": aumid, "app": app, "title": title, "body": body, "icon": icon, "ts": ts, "old": self.first }));
+        sys::helper(json!({ "t": "notif", "id": id.to_string(), "aumid": aumid, "app": app, "title": title, "body": body, "icon": icon, "ts": ts, "old": self.first, "key": key, "pic": pic, "reply": reply.map(|r| r.hint) }));
     }
 
     pub fn dismiss(&self, id: u32) {
@@ -190,7 +216,7 @@ impl Notifs {
         let numeric = !id.is_empty() && id.chars().all(|c| c.is_ascii_digit());
         let (mut launch, mut kind) = (String::new(), String::new());
         if numeric {
-            if let Some(xml) = id.parse::<i64>().ok().and_then(toast_payload) {
+            if let Some((xml, _)) = id.parse::<i64>().ok().and_then(toast_payload) {
                 launch = xml_attr(&xml, "launch");
                 kind = xml_attr(&xml, "activationType");
             }
@@ -211,7 +237,7 @@ impl Notifs {
             // without the stored launch arguments there is nothing exact to activate: just bring the app forward
             if numeric && !aumid.is_empty() {
                 if let Some(clsid) = activator_clsid(aumid) {
-                    how = match com_activate(clsid, aumid.to_string(), launch.clone()) {
+                    how = match com_activate(clsid, aumid.to_string(), launch.clone(), Vec::new()) {
                         1 => "activator",
                         2 => "activator-pending",
                         _ => "none",
@@ -278,7 +304,8 @@ fn topmost_tool_windows(pids: &[u32]) -> Vec<(HWND, RECT)> {
 }
 
 // ---------------------------------------------------------------- the stored toast (read-only, through the system's own sqlite)
-fn toast_payload(id: i64) -> Option<String> {
+/// The toast's XML, and the name Windows filed it under.
+fn toast_payload(id: i64) -> Option<(String, String)> {
     type Open = unsafe extern "system" fn(*const u8, *mut *mut c_void, i32, *const c_void) -> i32;
     type Close = unsafe extern "system" fn(*mut c_void) -> i32;
     type Prepare = unsafe extern "system" fn(*mut c_void, *const u8, i32, *mut *mut c_void, *mut c_void) -> i32;
@@ -306,15 +333,16 @@ fn toast_payload(id: i64) -> Option<String> {
             close(db);
             return None;
         }
-        let sql = format!("select Payload from Notification where Id={id}\0");
+        let sql = format!("select n.Payload, h.PrimaryId from Notification n join NotificationHandler h on h.RecordId = n.HandlerId where n.Id={id}\0");
         let mut st = std::ptr::null_mut();
         let mut res = None;
         if prepare(db, sql.as_ptr(), -1, &mut st, std::ptr::null_mut()) == 0 {
             if step(st) == 100 {
-                let (p, n) = (blob(st, 0), bytes(st, 0));
-                if !p.is_null() && n > 0 {
-                    res = Some(String::from_utf8_lossy(std::slice::from_raw_parts(p, n as usize)).into_owned());
-                }
+                let text = |i| {
+                    let (p, n) = (blob(st, i), bytes(st, i));
+                    if p.is_null() || n <= 0 { String::new() } else { String::from_utf8_lossy(std::slice::from_raw_parts(p, n as usize)).into_owned() }
+                };
+                res = Some((text(0), text(1))).filter(|r| !r.0.is_empty());
             }
             finalize(st);
         }
@@ -323,25 +351,33 @@ fn toast_payload(id: i64) -> Option<String> {
     }
 }
 
-/// One attribute of the root <toast …> element.
-fn xml_attr(xml: &str, name: &str) -> String {
-    let Some(start) = xml.find("<toast") else { return String::new() };
-    let tag = &xml[start..];
-    let bytes = tag.as_bytes();
-    let (mut i, mut quote, mut end) = (0, 0u8, tag.len());
-    while i < bytes.len() {
-        let c = bytes[i];
-        if quote != 0 {
-            if c == quote { quote = 0 }
-        } else if c == b'"' || c == b'\'' {
-            quote = c
-        } else if c == b'>' {
-            end = i;
-            break;
+/// Every <name …> tag, without its brackets.
+fn tags<'a>(xml: &'a str, name: &str) -> Vec<&'a str> {
+    let open = format!("<{name}");
+    let mut out = Vec::new();
+    let mut from = 0;
+    while let Some(p) = xml[from..].find(&open) {
+        let tag = &xml[from + p..];
+        let bytes = tag.as_bytes();
+        let (mut quote, mut end) = (0u8, tag.len());
+        for (i, &c) in bytes.iter().enumerate() {
+            if quote != 0 {
+                if c == quote { quote = 0 }
+            } else if c == b'"' || c == b'\'' {
+                quote = c
+            } else if c == b'>' {
+                end = i;
+                break;
+            }
         }
-        i += 1;
+        if bytes.get(open.len()).is_none_or(|c| c.is_ascii_whitespace() || *c == b'>' || *c == b'/') {
+            out.push(&tag[..end]);
+        }
+        from += p + end.max(open.len());
     }
-    let tag = &tag[..end];
+    out
+}
+fn attr(tag: &str, name: &str) -> String {
     let mut from = 0;
     while let Some(p) = tag[from..].find(name) {
         let at = from + p;
@@ -358,6 +394,49 @@ fn xml_attr(xml: &str, name: &str) -> String {
         from = at + name.len();
     }
     String::new()
+}
+/// One attribute of the root <toast …> element.
+fn xml_attr(xml: &str, name: &str) -> String {
+    tags(xml, "toast").first().map(|t| attr(t, name)).unwrap_or_default()
+}
+
+// ---------------------------------------------------------------- answering from the pill
+/// A toast with a text box: which box, and what its "send" button hands back to the app.
+struct Reply {
+    input: String,
+    args: String,
+    hint: String,
+}
+fn reply_spec(xml: &str) -> Option<Reply> {
+    let actions = tags(xml, "action");
+    let usable = |a: &&&str| attr(a, "activationType") != "protocol";
+    tags(xml, "input").iter().filter(|i| attr(i, "type") == "text").find_map(|i| {
+        let input = attr(i, "id");
+        // the button that belongs to the box; without that mark a single button is the only one it can be
+        let a = actions.iter().filter(usable).find(|a| attr(a, "hint-inputId") == input).or_else(|| (actions.len() == 1).then(|| &actions[0]).filter(|a| usable(a)))?;
+        Some(Reply { args: attr(a, "arguments"), hint: attr(i, "placeHolderContent"), input })
+    })
+}
+/// Hands a typed answer to the app that sent the notification, exactly as Windows' own banner does.
+pub fn reply(id: &str, aumid: &str, text: &str) -> bool {
+    let Some(n) = id.parse::<u32>().ok() else { return false };
+    let Some(spec) = toast_payload(n as i64).and_then(|(xml, _)| reply_spec(&xml)) else { return false };
+    let Some(clsid) = activator_clsid(aumid) else { return false };
+    let ok = com_activate(clsid, aumid.to_string(), spec.args, vec![(spec.input, text.to_string())]) == 1;
+    if ok {
+        crate::poll::send(crate::poll::Cmd::Dismiss(n));
+    }
+    ok
+}
+/// The round picture beside a message. Only a file on this computer: nothing is fetched.
+fn sender_picture(xml: &str) -> Option<String> {
+    let src = tags(xml, "image").iter().find(|t| attr(t, "placement") == "appLogoOverride").map(|t| attr(t, "src"))?;
+    let path = src.strip_prefix("file:///")?.replace('/', "\\");
+    if std::fs::metadata(&path).ok()?.len() > 2_000_000 {
+        return None;
+    }
+    let small = image::load_from_memory(&std::fs::read(&path).ok()?).ok()?.thumbnail(72, 72).to_rgba8();
+    sys::encode_png(&small, small.width(), small.height()).map(|b| sys::b64(&b))
 }
 fn unescape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
@@ -469,7 +548,7 @@ fn activator_clsid(aumid: &str) -> Option<GUID> {
 
 /// 1 = activated, 0 = failed, 2 = still starting the app's COM server (left running in the background).
 /// Runs on its own thread so a slow or broken activator can never stall the polling loop.
-fn com_activate(clsid: GUID, aumid: String, args: String) -> i32 {
+fn com_activate(clsid: GUID, aumid: String, args: String, input: Vec<(String, String)>) -> i32 {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
         sys::com_init();
@@ -477,7 +556,9 @@ fn com_activate(clsid: GUID, aumid: String, args: String) -> i32 {
             (|| -> windows::core::Result<()> {
                 let cb: INotificationActivationCallback = CoCreateInstance(&clsid, None, CLSCTX_LOCAL_SERVER | CLSCTX_INPROC_SERVER)?;
                 sys::allow_foreground();
-                cb.Activate(&HSTRING::from(aumid), &HSTRING::from(args), &[])
+                let wide: Vec<(HSTRING, HSTRING)> = input.iter().map(|(k, v)| (HSTRING::from(k), HSTRING::from(v))).collect();
+                let data: Vec<NOTIFICATION_USER_INPUT_DATA> = wide.iter().map(|(k, v)| NOTIFICATION_USER_INPUT_DATA { Key: PCWSTR(k.as_ptr()), Value: PCWSTR(v.as_ptr()) }).collect();
+                cb.Activate(&HSTRING::from(aumid), &HSTRING::from(args), &data)
             })()
         };
         let _ = tx.send(r.is_ok());
@@ -486,5 +567,69 @@ fn com_activate(clsid: GUID, aumid: String, args: String) -> i32 {
         Ok(true) => 1,
         Ok(false) => 0,
         Err(_) => 2,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+    use windows::core::implement;
+    use windows::Win32::UI::Notifications::INotificationActivationCallback_Impl;
+
+    const CHAT: &str = r#"<toast launch="action=open&amp;peer=1"><visual><binding template="ToastGeneric"><text>A &gt; B</text></binding></visual><actions>
+        <input id="fastReply" type="text" placeHolderContent="Write a message..."/>
+        <action content="Send" arguments="action=reply&amp;peer=1&amp;msg=2" activationType="background" hint-inputId="fastReply"/>
+        <action content="Mark as read" arguments="action=mark" activationType="background"/></actions><audio silent="true"/></toast>"#;
+
+    #[test]
+    fn finds_the_reply_box() {
+        let r = reply_spec(CHAT).unwrap();
+        assert_eq!((r.input.as_str(), r.args.as_str(), r.hint.as_str()), ("fastReply", "action=reply&peer=1&msg=2", "Write a message..."));
+        assert_eq!(xml_attr(CHAT, "launch"), "action=open&peer=1");
+        assert!(reply_spec(r#"<toast><actions><action content="Open" arguments="x"/></actions></toast>"#).is_none());
+        assert!(reply_spec(r#"<toast><actions><input id="t" type="text"/><action content="Go" arguments="http://x" activationType="protocol"/></actions></toast>"#).is_none());
+        assert!(reply_spec(r#"<toast><actions><input id="t" type="text"/><action content="A" arguments="a"/><action content="B" arguments="b"/></actions></toast>"#).is_none());
+    }
+
+    // a stand-in for a chat program: a COM server of our own that writes down what it was handed
+    static GOT: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    #[implement(INotificationActivationCallback)]
+    struct Chat;
+    impl INotificationActivationCallback_Impl for Chat_Impl {
+        fn Activate(&self, id: &PCWSTR, args: &PCWSTR, data: *const NOTIFICATION_USER_INPUT_DATA, n: u32) -> windows::core::Result<()> {
+            unsafe {
+                let mut g = GOT.lock().unwrap();
+                g.push(id.to_string().unwrap());
+                g.push(args.to_string().unwrap());
+                for i in 0..n as usize {
+                    let d = &*data.add(i);
+                    g.push(format!("{}={}", d.Key.to_string().unwrap(), d.Value.to_string().unwrap()));
+                }
+            }
+            Ok(())
+        }
+    }
+    #[implement(IClassFactory)]
+    struct Factory;
+    impl IClassFactory_Impl for Factory_Impl {
+        fn CreateInstance(&self, _outer: windows::core::Ref<windows::core::IUnknown>, iid: *const GUID, out: *mut *mut c_void) -> windows::core::Result<()> {
+            let c: INotificationActivationCallback = Chat.into();
+            unsafe { c.query(iid, out).ok() }
+        }
+        fn LockServer(&self, _lock: windows::core::BOOL) -> windows::core::Result<()> {
+            Ok(())
+        }
+    }
+    #[test]
+    fn the_typed_answer_reaches_the_app() {
+        let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }; // so that calls come in without a message loop
+        let clsid = GUID::from_u128(0x6b1f_0f5e_8d1c_4b7a_9d63_51f7_2f3a_9b10);
+        let f: IClassFactory = Factory.into();
+        let cookie = unsafe { CoRegisterClassObject(&clsid, &f, CLSCTX_LOCAL_SERVER | CLSCTX_INPROC_SERVER, REGCLS_MULTIPLEUSE) }.unwrap();
+        let r = com_activate(clsid, "Test.Chat".into(), "action=reply&peer=1".into(), vec![("fastReply".into(), "سلام، باشه 👍".into())]);
+        unsafe { CoRevokeClassObject(cookie) }.unwrap();
+        assert_eq!(r, 1);
+        assert_eq!(*GOT.lock().unwrap(), ["Test.Chat", "action=reply&peer=1", "fastReply=سلام، باشه 👍"]);
     }
 }

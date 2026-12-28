@@ -1,6 +1,6 @@
 [package]
 name = "peeky"
-version = "2.4.0"
+version = "2.5.0"
 edition = "2021"
 
 [build-dependencies]
@@ -15,6 +15,8 @@ base64 = "0.22"
 image = { version = "0.25", default-features = false, features = ["png", "bmp", "jpeg"] }
 qrcode = { version = "0.14", default-features = false }
 rqrr = "0.11"
+miniz_oxide = "0.8"
+crc32fast = "1"
 
 [target.'cfg(not(windows))'.dependencies]
 sha2 = "0.10"
@@ -28,9 +30,12 @@ windows-future = "0.3"
 [target.'cfg(windows)'.dependencies.windows]
 version = "0.62"
 features = [
-  "Foundation", "Foundation_Collections", "Storage_Streams", "ApplicationModel",
+  "Foundation", "Foundation_Collections", "Storage_Search", "Storage_Streams", "ApplicationModel",
   "Media", "Media_Control", "UI_Notifications", "UI_Notifications_Management",
   "Devices_Enumeration", "Devices_Bluetooth", "Networking_Connectivity", "Media_Ocr", "Graphics_Imaging", "Globalization",
+  "Graphics", "Graphics_Capture", "Graphics_DirectX", "Graphics_DirectX_Direct3D11", "Security_Authorization_AppCapabilityAccess",
+  "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Media_MediaFoundation",
+  "Win32_System_Performance", "Win32_System_WinRT_Direct3D11", "Win32_System_WinRT_Graphics_Capture",
   "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock",
   "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Security_Cryptography",
   "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Com_Urlmon",
